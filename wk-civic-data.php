@@ -1,0 +1,46 @@
+<?php
+/**
+ * Plugin Name:       West Kelowna Civic Data
+ * Description:       Civic data dashboards built from City of West Kelowna open GIS data. Shortcode: [wk_neighbourhood_map]. Data refreshes automatically once a day.
+ * Version:           1.1.0
+ * Requires at least: 6.0
+ * Requires PHP:      7.4
+ * Author:            Justin Chapman
+ * License:           GPL-2.0-or-later
+ * Update URI:        https://github.com/OWNER/wk-civic-data
+ * Text Domain:       wk-civic-data
+ */
+
+if ( ! defined( 'ABSPATH' ) ) {
+	exit;
+}
+
+define( 'WKCD_VERSION', '1.1.0' );
+
+// GitHub repo that WordPress checks for new releases.
+define( 'WKCD_GITHUB_REPO', 'https://github.com/OWNER/wk-civic-data/' );
+define( 'WKCD_FILE', __FILE__ );
+define( 'WKCD_DIR', plugin_dir_path( __FILE__ ) );
+define( 'WKCD_URL', plugin_dir_url( __FILE__ ) );
+
+require_once WKCD_DIR . 'includes/class-wkcd-geo.php';
+require_once WKCD_DIR . 'includes/class-wkcd-neighbourhoods.php';
+require_once WKCD_DIR . 'includes/class-wkcd-plugin.php';
+require_once WKCD_DIR . 'includes/class-wkcd-admin.php';
+
+register_activation_hook( __FILE__, array( 'WKCD_Plugin', 'activate' ) );
+register_deactivation_hook( __FILE__, array( 'WKCD_Plugin', 'deactivate' ) );
+
+// Updates from GitHub releases (Plugin Update Checker by Janis Elsts, MIT licence).
+require_once WKCD_DIR . 'lib/plugin-update-checker/plugin-update-checker.php';
+$wkcd_updates = \YahnisElsts\PluginUpdateChecker\v6\PucFactory::buildUpdateChecker(
+	WKCD_GITHUB_REPO,
+	__FILE__,
+	'wk-civic-data'
+);
+// Use the zip built by the GitHub Action, so the folder name always stays wk-civic-data.
+$wkcd_updates->getVcsApi()->enableReleaseAssets( '/wk-civic-data\.zip($|[?&#])/i' );
+
+WKCD_Plugin::init();
+WKCD_Admin::init();
+

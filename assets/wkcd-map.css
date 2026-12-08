@@ -1,0 +1,108 @@
+/* West Kelowna Civic Data, justinchapman.org palette */
+.wkcd {
+	--wkcd-navy: #011640;
+	--wkcd-bg: #fff7f1;
+	--wkcd-muted: #848484;
+	--wkcd-pink: #FFD6D6;
+	--wkcd-ink: rgba(0, 0, 0, 0.8);
+	--wkcd-line: rgba(1, 22, 64, 0.12);
+	position: relative;
+	color: var(--wkcd-ink);
+	background: var(--wkcd-bg);
+	font-size: 16px;
+	line-height: 1.5;
+	max-width: 100%;
+	box-sizing: border-box;
+}
+.wkcd *, .wkcd *::before, .wkcd *::after { box-sizing: border-box; }
+.wkcd-title, .wkcd-h3 { color: var(--wkcd-navy); margin: 0; }
+.wkcd-title { font-size: 1.75rem; line-height: 1.2; }
+.wkcd-h3 { font-size: 1.15rem; line-height: 1.3; }
+.wkcd-sub { margin: 6px 0 20px; color: var(--wkcd-ink); }
+
+.wkcd-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-bottom: 20px; }
+.wkcd-kpi { border-top: 3px solid var(--wkcd-navy); padding: 10px 2px 4px; display: flex; flex-direction: column; }
+.wkcd-kpi-val { font-size: 1.9rem; font-weight: 700; color: var(--wkcd-navy); line-height: 1.1; font-variant-numeric: tabular-nums; }
+.wkcd-kpi-lab { font-weight: 600; margin-top: 4px; }
+.wkcd-kpi-note { font-size: 0.8rem; color: var(--wkcd-muted); }
+.wkcd-loading, .wkcd-error { grid-column: 1 / -1; margin: 0; }
+.wkcd-error { background: var(--wkcd-pink); padding: 10px 12px; border-radius: 6px; }
+
+.wkcd-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 12px; }
+.wkcd-controls-lab { font-size: 0.85rem; color: var(--wkcd-ink); margin-right: 4px; }
+.wkcd .wkcd-chip {
+	font: inherit; font-size: 0.9rem; cursor: pointer; padding: 6px 14px; border-radius: 999px;
+	border: 1px solid var(--wkcd-navy); background: transparent; color: var(--wkcd-navy); line-height: 1.3;
+}
+.wkcd .wkcd-chip[aria-pressed="true"] { background: var(--wkcd-navy); color: #fff; }
+.wkcd .wkcd-chip:focus-visible, .wkcd .wkcd-bar:focus-visible, .wkcd .wkcd-link:focus-visible { outline: 2px solid var(--wkcd-navy); outline-offset: 2px; }
+
+.wkcd-grid { display: grid; grid-template-columns: minmax(0, 1fr) 280px; gap: 20px; align-items: start; }
+.wkcd-map { width: 100%; border-radius: 8px; overflow: hidden; background: #ece6e0; z-index: 0; }
+.wkcd .leaflet-tile-pane { filter: grayscale(1) contrast(0.85) brightness(1.06); }
+.wkcd-layers { display: flex; flex-wrap: wrap; gap: 6px 18px; margin-top: 10px; font-size: 0.9rem; }
+.wkcd-toggle { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+.wkcd-sw { display: inline-block; width: 12px; height: 12px; border-radius: 50%; }
+.wkcd-sw-park { background: var(--wkcd-pink); border: 1.5px solid var(--wkcd-navy); }
+.wkcd-sw-fac { background: var(--wkcd-navy); }
+.wkcd-sw-stop { width: 8px; height: 8px; background: #fff; border: 1px solid var(--wkcd-muted); }
+
+.wkcd-legend { margin-top: 10px; }
+.wkcd-legend-title { font-size: 0.85rem; font-weight: 600; margin-bottom: 4px; }
+.wkcd-legend-row { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 0.8rem; color: var(--wkcd-muted); }
+.wkcd-legend-item { display: inline-flex; align-items: center; gap: 5px; }
+.wkcd-legend-item i { display: inline-block; width: 18px; height: 12px; border-radius: 2px; border: 1px solid var(--wkcd-line); }
+
+.wkcd-detail { border-left: 3px solid var(--wkcd-pink); padding: 4px 0 4px 16px; }
+.wkcd-detail p { margin: 8px 0; }
+.wkcd-dl { margin: 12px 0; }
+.wkcd-dl div { display: flex; justify-content: space-between; gap: 12px; padding: 7px 0; border-bottom: 1px solid var(--wkcd-line); }
+.wkcd-dl dt { margin: 0; }
+.wkcd-dl dd { margin: 0; text-align: right; font-weight: 700; color: var(--wkcd-navy); font-variant-numeric: tabular-nums; }
+.wkcd-dl dd small { display: block; font-weight: 400; font-size: 0.75rem; color: var(--wkcd-muted); }
+.wkcd .wkcd-link { font: inherit; font-size: 0.9rem; background: none; border: 0; padding: 0; color: var(--wkcd-navy); text-decoration: underline; cursor: pointer; }
+
+.wkcd-rank { margin-top: 32px; }
+.wkcd-rank-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; flex-wrap: wrap; margin-bottom: 10px; }
+.wkcd .wkcd-bar {
+	display: grid; grid-template-columns: 210px minmax(0, 1fr) 72px; align-items: center; gap: 12px;
+	width: 100%; font: inherit; font-size: 0.9rem; color: var(--wkcd-ink); text-align: left;
+	background: transparent; border: 0; border-radius: 4px; padding: 5px 6px; cursor: pointer;
+}
+.wkcd .wkcd-bar:hover { background: rgba(1, 22, 64, 0.04); }
+.wkcd .wkcd-bar.is-sel { background: var(--wkcd-pink); }
+.wkcd-bar-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wkcd-bar-track { display: block; height: 14px; }
+.wkcd-bar-fill { display: block; height: 100%; background: var(--wkcd-navy); border-radius: 0 4px 4px 0; }
+.wkcd-bar-val { text-align: right; font-variant-numeric: tabular-nums; }
+
+.wkcd-tablewrap { overflow-x: auto; margin-top: 12px; }
+.wkcd-table { width: 100%; border-collapse: collapse; font-size: 0.85rem; background: transparent; }
+.wkcd-table th, .wkcd-table td { padding: 6px 8px; border-bottom: 1px solid var(--wkcd-line); text-align: right; white-space: nowrap; }
+.wkcd-table th:first-child, .wkcd-table thead th:first-child { text-align: left; }
+.wkcd-table thead th { color: var(--wkcd-navy); font-weight: 700; }
+.wkcd-table tbody th { font-weight: 600; }
+.wkcd-table tr.is-sel { background: var(--wkcd-pink); }
+
+.wkcd-foot { margin-top: 28px; font-size: 0.8rem; color: var(--wkcd-muted); }
+.wkcd-foot p { margin: 0 0 8px; }
+.wkcd-foot strong { color: var(--wkcd-ink); }
+
+.wkcd-tip {
+	position: absolute; z-index: 1000; pointer-events: none; max-width: 240px;
+	background: #fff; color: var(--wkcd-ink); border: 1px solid var(--wkcd-line); border-radius: 6px;
+	padding: 8px 10px; font-size: 0.85rem; box-shadow: 0 2px 8px rgba(1, 22, 64, 0.12);
+}
+.wkcd-tip strong { display: block; color: var(--wkcd-navy); }
+.wkcd .leaflet-popup-content { color: var(--wkcd-ink); font-size: 0.85rem; }
+
+@media (max-width: 860px) {
+	.wkcd-grid { grid-template-columns: 1fr; }
+	.wkcd-detail { border-left: 0; border-top: 3px solid var(--wkcd-pink); padding: 12px 0 0; }
+	.wkcd-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 520px) {
+	.wkcd .wkcd-bar { grid-template-columns: 120px minmax(0, 1fr) 56px; gap: 8px; font-size: 0.8rem; }
+	.wkcd-kpi-val { font-size: 1.5rem; }
+	.wkcd-title { font-size: 1.4rem; }
+}
