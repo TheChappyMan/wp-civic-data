@@ -7,7 +7,7 @@
  * Requires PHP:      7.4
  * Author:            Justin Chapman
  * License:           GPL-2.0-or-later
- * Update URI:        https://github.com/TheChappyMan/wk-civic-data
+ * Update URI:        https://github.com/TheChappyMan/wp-civic-data
  * Text Domain:       wk-civic-data
  */
 
@@ -18,7 +18,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 define( 'WKCD_VERSION', '1.1.0' );
 
 // GitHub repo that WordPress checks for new releases.
-define( 'WKCD_GITHUB_REPO', 'https://github.com/TheChappyMan/wk-civic-data/' );
+define( 'WKCD_GITHUB_REPO', 'https://github.com/TheChappyMan/wp-civic-data/' );
 define( 'WKCD_FILE', __FILE__ );
 define( 'WKCD_DIR', plugin_dir_path( __FILE__ ) );
 define( 'WKCD_URL', plugin_dir_url( __FILE__ ) );
