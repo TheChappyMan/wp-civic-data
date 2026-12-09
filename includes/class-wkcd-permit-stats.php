@@ -233,6 +233,14 @@ class WKCD_Permit_Stats {
 			$parser = new \Smalot\PdfParser\Parser();
 			$pdf    = $parser->parseContent( $bytes );
 			$pages  = $pdf->getPages();
+			// Some older files have a broken page tree. If loose page objects outnumber
+			// the pages in the tree, read those instead and rely on each page's month name.
+			$ordered = true;
+			$loose   = $pdf->getObjectsByType( 'Page' );
+			if ( is_array( $loose ) && count( $loose ) > count( $pages ) ) {
+				$pages   = array_values( $loose );
+				$ordered = false;
+			}
 		} catch ( \Throwable $e ) {
 			return new WP_Error( 'wkcd_pdf', 'PDF could not be read (' . $e->getMessage() . ')' );
 		}
@@ -246,7 +254,7 @@ class WKCD_Permit_Stats {
 				$flags[] = 'page ' . ( $i + 1 ) . ' could not be read';
 				continue;
 			}
-			$r = self::parse_page( $text, $year, $i + 1 );
+			$r = self::parse_page( $text, $year, $ordered ? $i + 1 : 0 );
 			if ( is_wp_error( $r ) ) {
 				$flags[] = 'page ' . ( $i + 1 ) . ': ' . $r->get_error_message();
 				continue;
@@ -290,6 +298,8 @@ class WKCD_Permit_Stats {
 		$t = str_replace( array( "\xE2\x80\x93", "\xE2\x80\x94", "\xC2\xA0" ), array( '-', '-', ' ' ), $text );
 		$t = preg_replace( '/\s+/', ' ', $t );
 		$t = preg_replace( '/\s*-\s*/', ' - ', $t );
+		// Older reports use accounting style with the $ after the number: "13,080,913.00$" -> "$13,080,913.00".
+		$t = preg_replace( '/(?<![\d,.$])(\d[\d,]*\.\d{2}) ?\$(?!\s*\d[\d,]*\.\d)/', '\$$1', $t );
 		// Rejoin cents split across a line break: "$3,450,000.0 0" -> "$3,450,000.00".
 		$t = preg_replace( '/(\$[\d,]+\.\d) (\d)(?!\d)/', '$1$2', $t );
 		return $t;
@@ -308,8 +318,15 @@ class WKCD_Permit_Stats {
 
 		// Month: from "Period From: November 1-30", else from page order.
 		$month = 0;
-		if ( preg_match( '/Period From:\s*([A-Za-z]+)/', $t, $pm ) ) {
-			$idx = array_search( strtolower( $pm[1] ), self::MONTHS, true );
+		if ( preg_match( '/Period From:\s*([A-Za-z]{3,})/', $t, $pm ) ) {
+			// Full names or short forms: "November", "Nov", "Sept".
+			$short = array_map(
+				function ( $m ) {
+					return substr( $m, 0, 3 );
+				},
+				self::MONTHS
+			);
+			$idx   = array_search( substr( strtolower( $pm[1] ), 0, 3 ), $short, true );
 			if ( false !== $idx ) {
 				$month = $idx + 1;
 			}
@@ -433,9 +450,19 @@ class WKCD_Permit_Stats {
 		$work = $t;
 
 		// Multi-family row: "TOWNHOUSE UNITS: 0 APARTMENT UNITS: 0 DUPLEX: 0 DUPLEX W/SUITE: 1 1 $900,000.00".
+		// Multi-family row. Its label changed over the years, so try each form in turn.
 		// The unit count after "DUPLEX W/SUITE:" is sometimes missing from the text, so it is optional.
-		if ( preg_match( '/DUPLEX W\s*\/\s*SUITE:\s*(?:\d{1,4}\s+)?(\d{1,4})\s*\$\s*([\d,]+\.\d{2})/', $work, $m ) ) {
-			$cats['multi_family'] = array( 'permits' => (int) $m[1], 'value' => self::money( $m[2] ) );
+		$multi = array(
+			'/DUPLEX W\s*\/\s*SUITE:\s*(?:\d{1,4}\s+)?(\d{1,4})\s*\$\s*([\d,]+\.\d{2})/',
+			'/DUPLEX:\s*\d{1,4}\s+(\d{1,4})\s*\$\s*([\d,]+\.\d{2})/',
+			'/APARTMENT UNITS:\s*\d{1,4}\s+(\d{1,4})\s*\$\s*([\d,]+\.\d{2})/',
+			'/MULTI - FAMILY DWELLINGS \(\d+ Units\) - Duplex\s+(\d{1,4})\s*\$\s*([\d,]+\.\d{2})/i',
+		);
+		foreach ( $multi as $re ) {
+			if ( preg_match( $re, $work, $m ) ) {
+				$cats['multi_family'] = array( 'permits' => (int) $m[1], 'value' => self::money( $m[2] ) );
+				break;
+			}
 		}
 
 		foreach ( self::CATEGORIES as $key => $label ) {

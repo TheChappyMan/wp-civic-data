@@ -169,10 +169,16 @@
 				.bindPopup('<strong>' + esc(p.name || 'Bus stop') + '</strong>' + (p.route ? '<br>Route ' + esc(p.route) : '') + (p.shelter ? '<br>Shelter' : ''));
 		}));
 
+		// Shown by default, smallest markers underneath: bus stops, then parks, then facilities on top.
+		this.layers.stops.addTo(m);
+		this.layers.parks.addTo(m);
+		this.layers.facilities.addTo(m);
+
 		var box = this.q('layers');
 		[['parks', 'Parks', 'wkcd-sw-park'], ['facilities', 'Community facilities', 'wkcd-sw-fac'], ['stops', 'Bus stops', 'wkcd-sw-stop']].forEach(function (x) {
 			var id = self.root.id + '-' + x[0];
-			var lab = el('label', 'wkcd-toggle', '<input type="checkbox" id="' + id + '"> <span class="wkcd-sw ' + x[2] + '" aria-hidden="true"></span>' + esc(x[1]));
+			var count = (self.data[x[0]] || []).length;
+			var lab = el('label', 'wkcd-toggle', '<input type="checkbox" checked id="' + id + '"> <span class="wkcd-sw ' + x[2] + '" aria-hidden="true"></span>' + esc(x[1]) + ' (' + fmt(count) + ')');
 			lab.querySelector('input').addEventListener('change', function () {
 				if (this.checked) { self.layers[x[0]].addTo(m); } else { m.removeLayer(self.layers[x[0]]); }
 			});
