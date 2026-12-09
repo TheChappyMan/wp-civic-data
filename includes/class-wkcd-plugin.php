@@ -228,11 +228,13 @@ class WKCD_Plugin {
 					}
 				}
 			}
-			// Fill earlier years from the comparison box where that year's own PDF is missing.
+			// Fill gaps from the comparison box, but never reach back before the oldest yearly PDF:
+			// the oldest reports repeat some rows for earlier years and those figures are unreliable.
+			$oldest = min( array_keys( $stats['years'] ) );
 			foreach ( $stats['years'] as $y => $yd ) {
 				foreach ( $yd['months'] as $m => $d ) {
 					foreach ( (array) $d['prior'] as $py => $pv ) {
-						if ( ! isset( $series[ $py ][ $m ] ) ) {
+						if ( $py >= $oldest && ! isset( $series[ $py ][ $m ] ) ) {
 							$series[ $py ][ $m ] = array(
 								'value'   => $pv['value'],
 								'permits' => $pv['permits'],
