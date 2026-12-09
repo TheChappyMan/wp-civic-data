@@ -32,6 +32,22 @@ class WKCD_Plugin {
 		add_action( 'wp_enqueue_scripts', array( __CLASS__, 'register_assets' ) );
 		add_shortcode( 'wk_neighbourhood_map', array( __CLASS__, 'shortcode_neighbourhoods' ) );
 		add_shortcode( 'wk_building_permits', array( __CLASS__, 'shortcode_permits' ) );
+		add_action( 'admin_init', array( __CLASS__, 'maybe_upgrade' ) );
+	}
+
+	/**
+	 * Updates (by upload or from GitHub) do not run the activation hook,
+	 * so queue a refresh whenever the installed version changes.
+	 */
+	public static function maybe_upgrade() {
+		if ( get_option( 'wkcd_version' ) === WKCD_VERSION ) {
+			return;
+		}
+		update_option( 'wkcd_version', WKCD_VERSION, false );
+		if ( ! wp_next_scheduled( self::CRON_HOOK ) ) {
+			wp_schedule_event( strtotime( 'tomorrow 11:00 UTC' ), 'daily', self::CRON_HOOK );
+		}
+		wp_schedule_single_event( time() + 5, self::CRON_HOOK );
 	}
 
 	public static function activate() {
@@ -272,7 +288,8 @@ class WKCD_Plugin {
 					}
 				}
 				$units       = 0;
-				$units_known = true;
+				// Only total homes for a year when every month up to the total's last month is known.
+				$units_known = $ytd && count( $months ) >= (int) $ytd[2];
 				foreach ( $months as $d ) {
 					if ( null === $d['units'] ) {
 						$units_known = false;

@@ -2,7 +2,7 @@
 /**
  * Plugin Name:       West Kelowna Civic Data
  * Description:       Civic data dashboards built from City of West Kelowna open GIS data. Shortcodes: [wk_neighbourhood_map] and [wk_building_permits]. Data refreshes automatically once a day.
- * Version:           1.2.2
+ * Version:           1.2.3
  * Requires at least: 6.0
  * Requires PHP:      7.4
  * Author:            Justin Chapman
@@ -15,7 +15,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'WKCD_VERSION', '1.2.2' );
+define( 'WKCD_VERSION', '1.2.3' );
 
 // GitHub repo that holds the releases.
 define( 'WKCD_GITHUB_REPO', 'https://github.com/TheChappyMan/wp-civic-data/' );
