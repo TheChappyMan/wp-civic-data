@@ -160,7 +160,7 @@ class WKCD_Plugin {
 			return $err;
 		}
 		$res = new WP_REST_Response( $data, 200 );
-		$res->header( 'Cache-Control', 'public, max-age=3600' );
+		$res->header( 'Cache-Control', 'public, max-age=600' );
 		return $res;
 	}
 
@@ -407,6 +407,19 @@ class WKCD_Plugin {
 		wp_register_script( 'wkcd-ocp', WKCD_URL . 'assets/wkcd-ocp.js', array( 'wkcd-leaflet' ), WKCD_VERSION, true );
 	}
 
+	/**
+	 * REST URL with a version tag from the data's last refresh, so browsers and page caches
+	 * fetch fresh data as soon as it is rebuilt instead of keeping an old copy for an hour.
+	 */
+	private static function data_url( $route, $keys ) {
+		$tag = '';
+		foreach ( (array) $keys as $k ) {
+			$d    = get_option( self::DATASETS[ $k ] );
+			$tag .= is_array( $d ) ? ( $d['updated'] ?? '' ) : '';
+		}
+		return add_query_arg( 'v', substr( md5( $tag . WKCD_VERSION ), 0, 10 ), rest_url( $route ) );
+	}
+
 	private static function enqueue( $script ) {
 		if ( ! wp_style_is( 'wkcd-map', 'registered' ) ) {
 			self::register_assets();
@@ -430,7 +443,7 @@ class WKCD_Plugin {
 		ob_start();
 		?>
 		<section class="wkcd" id="<?php echo esc_attr( $id ); ?>"
-			data-endpoint="<?php echo esc_url( rest_url( 'wkcd/v1/neighbourhoods' ) ); ?>"
+			data-endpoint="<?php echo esc_url( self::data_url( 'wkcd/v1/neighbourhoods', 'neighbourhoods' ) ); ?>"
 			data-height="<?php echo esc_attr( absint( $atts['height'] ) ); ?>"
 			aria-label="<?php echo esc_attr( $atts['title'] ); ?>">
 			<header class="wkcd-head">
@@ -478,7 +491,7 @@ class WKCD_Plugin {
 		ob_start();
 		?>
 		<section class="wkcd wkcd-permits" id="<?php echo esc_attr( $id ); ?>"
-			data-endpoint="<?php echo esc_url( rest_url( 'wkcd/v1/permits' ) ); ?>"
+			data-endpoint="<?php echo esc_url( self::data_url( 'wkcd/v1/permits', array( 'permit_stats', 'permits_live' ) ) ); ?>"
 			data-height="<?php echo esc_attr( absint( $atts['height'] ) ); ?>"
 			aria-label="<?php echo esc_attr( $atts['title'] ); ?>">
 			<header class="wkcd-head">
@@ -551,7 +564,7 @@ class WKCD_Plugin {
 		ob_start();
 		?>
 		<section class="wkcd wkcd-ocp" id="<?php echo esc_attr( $id ); ?>"
-			data-endpoint="<?php echo esc_url( rest_url( 'wkcd/v1/ocp' ) ); ?>"
+			data-endpoint="<?php echo esc_url( self::data_url( 'wkcd/v1/ocp', 'ocp' ) ); ?>"
 			data-search="<?php echo esc_url( rest_url( 'wkcd/v1/ocp/search' ) ); ?>"
 			data-lookup="<?php echo esc_url( rest_url( 'wkcd/v1/ocp/lookup' ) ); ?>"
 			aria-label="<?php echo esc_attr( $atts['title'] ); ?>">
