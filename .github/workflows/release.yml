@@ -43,7 +43,36 @@ jobs:
           rsync -a --exclude-from=.distignore ./ build/wk-civic-data/
           cd build && zip -rq wk-civic-data.zip wk-civic-data
 
-      - name: Attach zip to the release
+      - name: Build update.json for WordPress
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release upload "$TAG_NAME" build/wk-civic-data.zip --clobber
+        run: |
+          VERSION="${TAG_NAME#v}"
+          NOTES=$(gh release view "$TAG_NAME" --json body -q .body || true)
+          jq -n \
+            --arg version "$VERSION" \
+            --arg url "https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG_NAME}/wk-civic-data.zip" \
+            --arg home "https://github.com/${GITHUB_REPOSITORY}" \
+            --arg updated "$(date -u '+%Y-%m-%d %H:%M:%S')" \
+            --arg notes "$NOTES" \
+            '{
+              name: "West Kelowna Civic Data",
+              slug: "wk-civic-data",
+              version: $version,
+              download_url: $url,
+              homepage: $home,
+              requires: "6.0",
+              requires_php: "7.4",
+              last_updated: $updated,
+              author: "Justin Chapman",
+              sections: {
+                description: "Civic data dashboards for West Kelowna, built from City of West Kelowna open data.",
+                changelog: (if $notes == "" then "See the release on GitHub." else ($notes | gsub("&"; "&amp;") | gsub("<"; "&lt;") | gsub(">"; "&gt;") | gsub("\n"; "<br>")) end)
+              }
+            }' > build/update.json
+          cat build/update.json
+
+      - name: Attach zip and update.json to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$TAG_NAME" build/wk-civic-data.zip build/update.json --clobber

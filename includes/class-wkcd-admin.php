@@ -132,7 +132,7 @@ class WKCD_Admin {
 			<table class="widefat striped" style="max-width:900px">
 				<tbody>
 					<tr><th>Installed version</th><td><?php echo esc_html( WKCD_VERSION ); ?></td></tr>
-					<tr><th>Update source</th><td><?php echo esc_html( WKCD_GITHUB_REPO ); ?></td></tr>
+					<tr><th>Update source</th><td><?php echo esc_html( WKCD_UPDATE_JSON ); ?></td></tr>
 					<tr><th>Last check</th><td><?php echo $state ? self::when( $state->getLastCheck() ) : 'Updater not loaded'; // phpcs:ignore ?></td></tr>
 					<tr><th>Newer version found</th><td><?php echo esc_html( $found ? $found->version : 'None' ); ?></td></tr>
 					<tr><th>Last update error</th><td><?php echo esc_html( $uerr ? $uerr['message'] . ' (' . wp_date( 'M j, g:i a', $uerr['time'] ) . ')' : 'None' ); ?></td></tr>
