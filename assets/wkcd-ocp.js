@@ -120,7 +120,7 @@
 			style: function (f) { return self.styleFor(f.properties); },
 			onEachFeature: function (f, layer) {
 				layer.bindTooltip(esc(names[f.properties.c] || f.properties.c) + (f.properties.x ? '<br><em>Changed group from the previous OCP</em>' : ''), { sticky: true });
-				layer.on('click', function (e) { self.lookupPoint(e.latlng.lat, e.latlng.lng, 'Selected point on the map'); });
+				layer.on('click', function (e) { self.lookupPoint(e.latlng.lat, e.latlng.lng, 'Selected point on the map', 'detail'); });
 			}
 		}).addTo(m);
 		m.fitBounds(this.lu.getBounds(), { padding: [10, 10] });
@@ -137,7 +137,7 @@
 				onEachFeature: function (f, layer) {
 					if (o.key === 'centres' && f.properties && f.properties.n) {
 						layer.bindTooltip(esc(f.properties.n) + ' centre', { sticky: true });
-						layer.on('click', function (e) { self.lookupPoint(e.latlng.lat, e.latlng.lng, 'Selected point on the map'); });
+						layer.on('click', function (e) { self.lookupPoint(e.latlng.lat, e.latlng.lng, 'Selected point on the map', 'detail'); });
 					}
 				}
 			});
@@ -189,6 +189,7 @@
 
 	OCP.prototype.detail = function () {
 		var self = this, d = this.data, box = this.q('detail');
+		box.style.minHeight = '';
 		var keys = this.only ? [this.only] : Object.keys(d.groups);
 		var html = '<h3 class="wkcd-h3">' + (this.only ? esc(this.G(this.only).label) : 'What the colours mean') + '</h3>';
 		keys.forEach(function (k) {
@@ -250,22 +251,24 @@
 		input.addEventListener('blur', function () { setTimeout(close, 150); });
 	};
 
-	OCP.prototype.lookupPoint = function (lat, lon, label) {
-		var self = this, box = this.q('result'), L = window.L;
+	OCP.prototype.lookupPoint = function (lat, lon, label, target) {
+		// Map clicks show the result beside the map so the page does not jump; address searches show it under the search box.
+		var self = this, where = target || 'result', box = this.q(where), L = window.L;
+		if (where === 'detail') { box.style.minHeight = box.offsetHeight + 'px'; }
 		box.innerHTML = '<p class="wkcd-loading">Checking the City\'s maps for ' + esc(label) + '&hellip;</p>';
 		if (this.marker) { this.lmap.removeLayer(this.marker); }
 		this.marker = L.circleMarker([lat, lon], { radius: 8, color: '#fff7f1', weight: 3, fillColor: NAVY, fillOpacity: 1 }).addTo(this.lmap);
-		this.lmap.setView([lat, lon], Math.max(this.lmap.getZoom(), 15));
+		if (where === 'result') { this.lmap.setView([lat, lon], Math.max(this.lmap.getZoom(), 15)); }
 		fetch(this.root.getAttribute('data-lookup') + '?lat=' + encodeURIComponent(lat) + '&lon=' + encodeURIComponent(lon), { credentials: 'same-origin' })
 			.then(function (r) { return r.json().then(function (j) { return { ok: r.ok, j: j }; }); })
 			.then(function (res) {
 				if (!res.ok) { box.innerHTML = '<p class="wkcd-error">' + esc(res.j && res.j.error ? res.j.error : 'Lookup failed. Please try again.') + '</p>'; return; }
-				self.renderResult(res.j, label);
+				self.renderResult(res.j, label, where);
 			})
 			.catch(function () { box.innerHTML = '<p class="wkcd-error">Lookup failed. Please try again.</p>'; });
 	};
 
-	OCP.prototype.renderResult = function (r, label) {
+	OCP.prototype.renderResult = function (r, label, where) {
 		var self = this;
 		function row(t, v) { return '<div><dt>' + esc(t) + '</dt><dd>' + v + '</dd></div>'; }
 		function yes(b) { return b ? 'Yes' : 'No'; }
@@ -284,7 +287,19 @@
 			(r.business_park ? row('Business park', 'Yes') : '') +
 			(r.land_use_contract ? row('Land use contract', 'Yes') : '') +
 			'</dl><p class="wkcd-note">From the City\'s public map data. Maps can lag behind recent bylaw changes, so confirm with the City before making decisions.</p></div>';
-		this.q('result').innerHTML = html;
+		var box = this.q(where || 'result');
+		if (where === 'detail') {
+			html += '<button type="button" class="wkcd-link" data-role="back">Back to the colour key</button>';
+		}
+		box.innerHTML = html;
+		var back = box.querySelector('[data-role="back"]'), self2 = this;
+		if (back) {
+			back.addEventListener('click', function () {
+				box.style.minHeight = '';
+				if (self2.marker) { self2.lmap.removeLayer(self2.marker); self2.marker = null; }
+				self2.detail();
+			});
+		}
 	};
 
 	/* ------------------------------------------------------------------ */
@@ -308,7 +323,7 @@
 		}
 		rows.sort(function (a, b) { return b.ha - a.ha; });
 		var total = rows.reduce(function (a, r) { return a + r.ha; }, 0) || 1;
-		var max = rows.length ? rows[0].ha : 1;
+		var max = rows.length && rows[0].ha > 0 ? rows[0].ha : 1;
 		this.q('breakdown-title').textContent = 'How land is designated' + (hood ? ' in ' + hood : ' across the city');
 		var box = this.q('bars');
 		box.innerHTML = '';
@@ -316,7 +331,7 @@
 			var g = self.G(r.group);
 			var row = el('div', 'wkcd-bar wkcd-bar-static');
 			row.innerHTML = '<span class="wkcd-bar-name">' + esc(r.name) + '</span>' +
-				'<span class="wkcd-bar-track"><span class="wkcd-bar-fill" style="width:' + Math.max(0.6, r.ha / max * 100) + '%;background:' + g.color + '"></span></span>' +
+				'<span class="wkcd-bar-track"><span class="wkcd-bar-fill" style="width:' + (r.ha > 0 ? Math.max(0.6, r.ha / max * 100) : 0) + '%;background:' + g.color + '"></span></span>' +
 				'<span class="wkcd-bar-val">' + esc(num(r.ha / total * 100, 1)) + '%</span>';
 			row.title = r.name + ': ' + num(r.ha) + ' ha (' + g.label + ')';
 			box.appendChild(row);
@@ -327,20 +342,24 @@
 	};
 
 	OCP.prototype.changes = function () {
-		var self = this, d = this.data, t = d.transitions || {};
-		var rows = Object.keys(t).filter(function (k) { var p = k.split('>'); return p[0] !== p[1]; })
-			.map(function (k) { var p = k.split('>'); return { from: p[0], to: p[1], ha: t[k] }; })
-			.sort(function (a, b) { return b.ha - a.ha; }).slice(0, 12);
+		var self = this, d = this.data, t = d.transitions_codes || {}, prevNames = d.prev_names || {};
+		var curNames = {}, curGroup = {};
+		d.designations.forEach(function (x) { curNames[x.code] = x.name; curGroup[x.code] = x.group; });
 		var pct = d.compared_ha ? d.changed_ha / d.compared_ha * 100 : 0;
-		this.q('change-note').textContent = 'About ' + num(d.changed_ha) + ' hectares (' + num(pct, 1) + '% of the land compared) moved to a different land use group between the previous OCP (Bylaw 100) and the current one (Bylaw 300). ' +
-			'Switch the map to "What changed" to see where. Figures come from a 1 hectare sample grid. The groups are my grouping of each bylaw\'s designations, so the comparison is approximate.';
+		this.q('change-note').innerHTML = esc('Land that sits in a different kind of use under the current OCP (Bylaw 300) than it did under the previous one (Bylaw 100). ' +
+			'Across the city that is about ' + num(d.changed_ha) + ' hectares, or ' + num(pct, 1) + '% of the land both plans designate. ' +
+			'One hectare is about 2.5 acres. The biggest changes are listed below. Switch the map to "What changed" to see where they are.');
+		var rows = Object.keys(t).map(function (k) { var p = k.split('>'); return { from: p[0], to: p[1], ha: t[k] }; })
+			.sort(function (a, b) { return b.ha - a.ha; }).slice(0, 12);
 		if (!rows.length) { this.q('changes').innerHTML = ''; return; }
-		var h = '<table class="wkcd-table"><thead><tr><th scope="col">Previous OCP group</th><th scope="col">Current OCP group</th><th scope="col">Hectares</th></tr></thead><tbody>';
+		var h = '<table class="wkcd-table"><thead><tr><th scope="col">Was (previous OCP)</th><th scope="col">Now (current OCP)</th><th scope="col">Hectares</th><th scope="col">Acres</th></tr></thead><tbody>';
 		rows.forEach(function (r) {
-			h += '<tr><th scope="row"><span class="wkcd-sw" style="background:' + self.G(r.from).color + '"></span>' + esc(self.G(r.from).label) + '</th>' +
-				'<td style="text-align:left"><span class="wkcd-sw" style="background:' + self.G(r.to).color + '"></span>' + esc(self.G(r.to).label) + '</td><td>' + esc(num(r.ha)) + '</td></tr>';
+			var g = self.G(curGroup[r.to] || 'cda');
+			h += '<tr><td>' + esc(prevNames[r.from] || r.from) + '</td>' +
+				'<td><span class="wkcd-sw" style="background:' + g.color + '"></span>' + esc(curNames[r.to] || r.to) + '</td>' +
+				'<td>' + esc(num(r.ha)) + '</td><td>' + esc(num(r.ha * 2.471)) + '</td></tr>';
 		});
-		this.q('changes').innerHTML = h + '</tbody></table>';
+		this.q('changes').innerHTML = h + '</tbody></table><p class="wkcd-note">Estimated from a 1 hectare sample grid, so small areas are approximate. Colour shows the new land use group.</p>';
 	};
 
 	OCP.prototype.coverage = function () {

@@ -132,7 +132,7 @@ class WKCD_OCP {
 			@set_time_limit( 300 ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
 		}
 
-		$lu300 = self::fetch( 'OCPReview', 8, 'Code,Description', 0.0001 );
+		$lu300 = self::fetch( 'OCPReview', 8, 'Code,Description,Shape.STArea()', 0.0001 );
 		if ( is_wp_error( $lu300 ) ) {
 			return $lu300;
 		}
@@ -248,7 +248,9 @@ class WKCD_OCP {
 					'ha'    => 0.0,
 				);
 			}
-			$desig[ $code ]['ha'] += WKCD_Geo::num( $f['properties']['Shape.STArea()'] ?? 0 ) / 10000;
+			$m2 = WKCD_Geo::num( $f['properties']['Shape.STArea()'] ?? 0 );
+			// Fall back to measuring the shape if the City's area field is missing.
+			$desig[ $code ]['ha'] += $m2 > 0 ? $m2 / 10000 : WKCD_Geo::area_km2( $f['geometry'] ) * 100;
 		}
 		$desig100 = array();
 		foreach ( $lu100['features'] as $f ) {
@@ -271,6 +273,7 @@ class WKCD_OCP {
 			$cover[ 'dpa' . $id ] = 0;
 		}
 		$trans    = array(); // "old>new" group => ha
+		$trans_c  = array(); // "OLDCODE>NEWCODE" => ha, only where the group changed
 		$by_hood  = array(); // hood => code => ha
 		$poly_chg = array(); // 300 polygon index => array( changed, total )
 
@@ -290,6 +293,10 @@ class WKCD_OCP {
 				if ( $g3 && $g1 ) {
 					$key           = $g1 . '>' . $g3;
 					$trans[ $key ] = ( $trans[ $key ] ?? 0 ) + 1;
+					if ( $g1 !== $g3 ) {
+						$ck             = $c1 . '>' . $c3;
+						$trans_c[ $ck ] = ( $trans_c[ $ck ] ?? 0 ) + 1;
+					}
 					$poly_chg[ $k3 ][0] = ( $poly_chg[ $k3 ][0] ?? 0 ) + ( $g1 !== $g3 ? 1 : 0 );
 					$poly_chg[ $k3 ][1] = ( $poly_chg[ $k3 ][1] ?? 0 ) + 1;
 				}
@@ -389,6 +396,8 @@ class WKCD_OCP {
 			}
 		}
 		arsort( $trans );
+		arsort( $trans_c );
+		$trans_c = array_slice( $trans_c, 0, 25, true );
 		ksort( $by_hood );
 
 		return array(
@@ -402,6 +411,7 @@ class WKCD_OCP {
 			'changed_ha'   => $changed,
 			'compared_ha'  => array_sum( $trans ),
 			'transitions'  => $trans,
+			'transitions_codes' => $trans_c,
 			'by_hood'      => $by_hood,
 			'landuse'      => array( 'type' => 'FeatureCollection', 'features' => $features ),
 			'layers'       => $layers,
