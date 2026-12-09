@@ -18,6 +18,7 @@ class WKCD_Permit_Stats {
 	const PAGE_URL  = 'https://www.westkelownacity.ca/building-business-development/building-permits-and-inspections/';
 	const HOST      = 'www.westkelownacity.ca';
 	const OPT_CACHE = 'wkcd_permit_pdf_cache'; // Parsed years, keyed by PDF URL.
+	const PARSER    = 2;                       // Bump when parsing changes, so cached years are re-read.
 	const MAX_BYTES = 8388608;                 // 8 MB per PDF (City files are under 2 MB).
 
 	const MONTHS = array( 'january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december' );
@@ -169,7 +170,7 @@ class WKCD_Permit_Stats {
 
 		foreach ( $links as $year => $url ) {
 			$is_recent = $year >= $cur_year - 1; // The City can still revise last year early in a new year.
-			if ( ! $is_recent && isset( $cache[ $url ] ) ) {
+			if ( ! $is_recent && isset( $cache[ $url ] ) && self::PARSER === ( $cache[ $url ]['parser'] ?? 0 ) ) {
 				$years[ $year ] = $cache[ $url ];
 				continue;
 			}
@@ -190,7 +191,8 @@ class WKCD_Permit_Stats {
 				}
 				continue;
 			}
-			$parsed['url']   = $url;
+			$parsed['url']    = $url;
+			$parsed['parser'] = self::PARSER;
 			$years[ $year ]  = $parsed;
 			$cache[ $url ]   = $parsed;
 		}
