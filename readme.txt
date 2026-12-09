@@ -1,5 +1,5 @@
 === West Kelowna Civic Data ===
-Version: 1.2.3
+Version: 1.3.0
 
 Neighbourhood dashboard built from City of West Kelowna public GIS data
 and Statistics Canada 2021 Census figures. Refreshes daily.

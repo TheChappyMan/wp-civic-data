@@ -18,12 +18,14 @@ class WKCD_Plugin {
 		'neighbourhoods' => 'wkcd_neighbourhoods_data',
 		'permits_live'   => 'wkcd_permits_live_data',
 		'permit_stats'   => 'wkcd_permit_stats_data',
+		'ocp'            => 'wkcd_ocp_data',
 	);
 
 	const LABELS = array(
 		'neighbourhoods' => 'Neighbourhood map',
 		'permits_live'   => 'Building permits (live GIS)',
 		'permit_stats'   => 'Building permits (monthly PDFs)',
+		'ocp'            => 'Official Community Plan',
 	);
 
 	public static function init() {
@@ -32,6 +34,7 @@ class WKCD_Plugin {
 		add_action( 'wp_enqueue_scripts', array( __CLASS__, 'register_assets' ) );
 		add_shortcode( 'wk_neighbourhood_map', array( __CLASS__, 'shortcode_neighbourhoods' ) );
 		add_shortcode( 'wk_building_permits', array( __CLASS__, 'shortcode_permits' ) );
+		add_shortcode( 'wk_ocp', array( __CLASS__, 'shortcode_ocp' ) );
 		add_action( 'admin_init', array( __CLASS__, 'maybe_upgrade' ) );
 	}
 
@@ -106,6 +109,9 @@ class WKCD_Plugin {
 					case 'permit_stats':
 						$data = WKCD_Permit_Stats::build();
 						break;
+					case 'ocp':
+						$data = WKCD_OCP::build( get_option( self::DATASETS['neighbourhoods'] ) );
+						break;
 					default:
 						$data = new WP_Error( 'wkcd_unknown', 'Unknown dataset' );
 				}
@@ -167,6 +173,61 @@ class WKCD_Plugin {
 				'permission_callback' => '__return_true',
 				'callback'            => function () {
 					return self::respond( self::get_data( 'neighbourhoods' ) );
+				},
+			)
+		);
+		register_rest_route(
+			'wkcd/v1',
+			'/ocp',
+			array(
+				'methods'             => 'GET',
+				'permission_callback' => '__return_true',
+				'callback'            => function () {
+					return self::respond( self::get_data( 'ocp' ) );
+				},
+			)
+		);
+		register_rest_route(
+			'wkcd/v1',
+			'/ocp/search',
+			array(
+				'methods'             => 'GET',
+				'permission_callback' => '__return_true',
+				'args'                => array(
+					'q' => array(
+						'type'              => 'string',
+						'required'          => true,
+						'sanitize_callback' => function ( $v ) {
+							return substr( sanitize_text_field( $v ), 0, 60 );
+						},
+					),
+				),
+				'callback'            => function ( $req ) {
+					$res = new WP_REST_Response( WKCD_OCP::search( $req['q'] ), 200 );
+					$res->header( 'Cache-Control', 'public, max-age=3600' );
+					return $res;
+				},
+			)
+		);
+		register_rest_route(
+			'wkcd/v1',
+			'/ocp/lookup',
+			array(
+				'methods'             => 'GET',
+				'permission_callback' => '__return_true',
+				'args'                => array(
+					'lat' => array( 'type' => 'number', 'required' => true ),
+					'lon' => array( 'type' => 'number', 'required' => true ),
+				),
+				'callback'            => function ( $req ) {
+					$r = WKCD_OCP::lookup( $req['lat'], $req['lon'] );
+					if ( is_wp_error( $r ) ) {
+						$code = 'wkcd_rate' === $r->get_error_code() ? 429 : ( 'wkcd_bounds' === $r->get_error_code() ? 400 : 503 );
+						return new WP_REST_Response( array( 'error' => $r->get_error_message() ), $code );
+					}
+					$res = new WP_REST_Response( $r, 200 );
+					$res->header( 'Cache-Control', 'public, max-age=86400' );
+					return $res;
 				},
 			)
 		);
@@ -343,6 +404,7 @@ class WKCD_Plugin {
 		wp_register_style( 'wkcd-map', WKCD_URL . 'assets/wkcd-map.css', array( 'wkcd-leaflet' ), WKCD_VERSION );
 		wp_register_script( 'wkcd-map', WKCD_URL . 'assets/wkcd-map.js', array( 'wkcd-leaflet' ), WKCD_VERSION, true );
 		wp_register_script( 'wkcd-permits', WKCD_URL . 'assets/wkcd-permits.js', array( 'wkcd-leaflet' ), WKCD_VERSION, true );
+		wp_register_script( 'wkcd-ocp', WKCD_URL . 'assets/wkcd-ocp.js', array( 'wkcd-leaflet' ), WKCD_VERSION, true );
 	}
 
 	private static function enqueue( $script ) {
@@ -464,6 +526,84 @@ class WKCD_Plugin {
 					<button type="button" class="wkcd-link" data-role="toggle-table" aria-expanded="false">View as table</button>
 				</div>
 				<div class="wkcd-tablewrap" data-role="table" hidden></div>
+			</div>
+
+			<footer class="wkcd-foot" data-role="foot"></footer>
+			<div class="wkcd-tip" data-role="tip" role="tooltip" hidden></div>
+			<noscript><p>This dashboard needs JavaScript turned on.</p></noscript>
+		</section>
+		<?php
+		return ob_get_clean();
+	}
+
+	public static function shortcode_ocp( $atts ) {
+		$atts = shortcode_atts(
+			array(
+				'title'  => 'West Kelowna Official Community Plan',
+				'height' => '560',
+			),
+			$atts,
+			'wk_ocp'
+		);
+		self::enqueue( 'wkcd-ocp' );
+		$id = 'wkcd-' . wp_rand( 1000, 999999 );
+
+		ob_start();
+		?>
+		<section class="wkcd wkcd-ocp" id="<?php echo esc_attr( $id ); ?>"
+			data-endpoint="<?php echo esc_url( rest_url( 'wkcd/v1/ocp' ) ); ?>"
+			data-search="<?php echo esc_url( rest_url( 'wkcd/v1/ocp/search' ) ); ?>"
+			data-lookup="<?php echo esc_url( rest_url( 'wkcd/v1/ocp/lookup' ) ); ?>"
+			aria-label="<?php echo esc_attr( $atts['title'] ); ?>">
+			<header class="wkcd-head">
+				<h2 class="wkcd-title"><?php echo esc_html( $atts['title'] ); ?></h2>
+				<p class="wkcd-sub">What the City's Official Community Plan says about land use, growth and protected areas, built from the City of West Kelowna's public map data. This is an independent resident tool, not an official City consultation.</p>
+			</header>
+			<div class="wkcd-kpis" data-role="kpis" aria-live="polite"></div>
+
+			<div class="wkcd-block wkcd-lookup">
+				<h3 class="wkcd-h3">Look up an address</h3>
+				<div class="wkcd-search">
+					<label for="<?php echo esc_attr( $id ); ?>-q" class="wkcd-sr">Address</label>
+					<input type="search" id="<?php echo esc_attr( $id ); ?>-q" data-role="q" placeholder="Start typing an address, e.g. 2760 Cameron Rd" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="<?php echo esc_attr( $id ); ?>-list" aria-autocomplete="list">
+					<ul class="wkcd-suggest" id="<?php echo esc_attr( $id ); ?>-list" role="listbox" data-role="suggest" hidden></ul>
+				</div>
+				<div class="wkcd-result" data-role="result" aria-live="polite"></div>
+			</div>
+
+			<div class="wkcd-block">
+				<div class="wkcd-rank-head">
+					<h3 class="wkcd-h3">Land use map</h3>
+					<div class="wkcd-controls" role="group" aria-label="Map view" data-role="views"></div>
+				</div>
+				<div class="wkcd-grid">
+					<div class="wkcd-mapwrap">
+						<div class="wkcd-map" data-role="map" style="height:<?php echo esc_attr( absint( $atts['height'] ) ); ?>px"></div>
+						<div class="wkcd-legend" data-role="legend"></div>
+						<div class="wkcd-layers" role="group" aria-label="Map layers" data-role="layers"></div>
+					</div>
+					<aside class="wkcd-detail" data-role="detail" aria-live="polite"></aside>
+				</div>
+			</div>
+
+			<div class="wkcd-block">
+				<div class="wkcd-rank-head">
+					<h3 class="wkcd-h3" data-role="breakdown-title">How land is designated</h3>
+					<label class="wkcd-select-wrap">Area <select data-role="area"></select></label>
+				</div>
+				<div class="wkcd-bars" data-role="bars"></div>
+				<p class="wkcd-note" data-role="bars-note"></p>
+			</div>
+
+			<div class="wkcd-block">
+				<h3 class="wkcd-h3">What changed from the previous OCP</h3>
+				<p class="wkcd-note" data-role="change-note"></p>
+				<div class="wkcd-tablewrap" data-role="changes"></div>
+			</div>
+
+			<div class="wkcd-block">
+				<h3 class="wkcd-h3">Growth areas and protections</h3>
+				<div class="wkcd-pipeline" data-role="coverage"></div>
 			</div>
 
 			<footer class="wkcd-foot" data-role="foot"></footer>

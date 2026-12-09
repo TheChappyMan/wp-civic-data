@@ -81,6 +81,7 @@ class WKCD_Admin {
 			<ul style="list-style:disc;margin-left:20px">
 				<li><code>[wk_neighbourhood_map]</code> neighbourhood map</li>
 				<li><code>[wk_building_permits]</code> building permits dashboard</li>
+				<li><code>[wk_ocp]</code> Official Community Plan explorer</li>
 			</ul>
 			<p>Both accept <code>title="..."</code> and <code>height="..."</code>.</p>
 
