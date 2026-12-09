@@ -2,7 +2,7 @@
 /**
  * Plugin Name:       West Kelowna Civic Data
  * Description:       Civic data dashboards built from City of West Kelowna open GIS data. Shortcodes: [wk_neighbourhood_map] and [wk_building_permits]. Data refreshes automatically once a day.
- * Version:           1.2.0
+ * Version:           1.2.1
  * Requires at least: 6.0
  * Requires PHP:      7.4
  * Author:            Justin Chapman
@@ -15,7 +15,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'WKCD_VERSION', '1.2.0' );
+define( 'WKCD_VERSION', '1.2.1' );
 
 // GitHub repo that WordPress checks for new releases.
 define( 'WKCD_GITHUB_REPO', 'https://github.com/TheChappyMan/wp-civic-data/' );
@@ -42,6 +42,27 @@ $wkcd_updates = \YahnisElsts\PluginUpdateChecker\v6\PucFactory::buildUpdateCheck
 );
 // Use the zip built by the GitHub Action, so the folder name always stays wk-civic-data.
 $wkcd_updates->getVcsApi()->enableReleaseAssets( '/wk-civic-data\.zip($|[?&#])/i' );
+WKCD_Admin::$updater = $wkcd_updates;
+
+// Keep the last update error so it can be shown on Tools > WK Civic Data.
+add_action(
+	'puc_api_error',
+	function ( $error, $response = null, $url = null, $slug = null ) {
+		if ( null !== $slug && 'wk-civic-data' !== $slug ) {
+			return;
+		}
+		$msg = is_wp_error( $error ) ? $error->get_error_message() : 'Unknown error';
+		if ( is_array( $response ) ) {
+			$code = wp_remote_retrieve_response_code( $response );
+			if ( $code ) {
+				$msg .= ' (HTTP ' . $code . ')';
+			}
+		}
+		update_option( 'wkcd_update_error', array( 'time' => time(), 'message' => sanitize_text_field( $msg ) ), false );
+	},
+	10,
+	4
+);
 
 WKCD_Plugin::init();
 WKCD_Admin::init();

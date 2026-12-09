@@ -9,9 +9,13 @@ if ( ! defined( 'ABSPATH' ) ) {
 
 class WKCD_Admin {
 
+	/** Plugin Update Checker instance, set in the main plugin file. */
+	public static $updater = null;
+
 	public static function init() {
 		add_action( 'admin_menu', array( __CLASS__, 'menu' ) );
 		add_action( 'admin_post_wkcd_refresh', array( __CLASS__, 'handle_refresh' ) );
+		add_action( 'admin_post_wkcd_check_updates', array( __CLASS__, 'handle_check_updates' ) );
 		add_filter( 'plugin_action_links_' . plugin_basename( WKCD_FILE ), array( __CLASS__, 'links' ) );
 	}
 
@@ -32,6 +36,19 @@ class WKCD_Admin {
 		$r = WKCD_Plugin::refresh();
 		$q = is_wp_error( $r ) ? 'error' : 'ok';
 		wp_safe_redirect( admin_url( 'tools.php?page=wkcd&wkcd=' . $q ) );
+		exit;
+	}
+
+	public static function handle_check_updates() {
+		if ( ! current_user_can( 'update_plugins' ) ) {
+			wp_die( 'Not allowed.' );
+		}
+		check_admin_referer( 'wkcd_check_updates' );
+		delete_option( 'wkcd_update_error' );
+		if ( self::$updater ) {
+			self::$updater->checkForUpdates();
+		}
+		wp_safe_redirect( admin_url( 'tools.php?page=wkcd&wkcd_checked=1' ) );
 		exit;
 	}
 
@@ -101,6 +118,33 @@ class WKCD_Admin {
 				<?php submit_button( 'Refresh now', 'primary', 'submit', false ); ?>
 				<span class="description" style="margin-left:8px">The first run reads every yearly PDF and can take a couple of minutes.</span>
 			</form>
+
+			<h2>Plugin updates</h2>
+			<?php
+			$u      = self::$updater;
+			$state  = $u ? $u->getUpdateState() : null;
+			$found  = $u ? $u->getUpdate() : null;
+			$uerr   = get_option( 'wkcd_update_error' );
+			?>
+			<?php if ( isset( $_GET['wkcd_checked'] ) ) : // phpcs:ignore WordPress.Security.NonceVerification.Recommended ?>
+				<div class="notice notice-info inline"><p>Checked GitHub. Results below.</p></div>
+			<?php endif; ?>
+			<table class="widefat striped" style="max-width:900px">
+				<tbody>
+					<tr><th>Installed version</th><td><?php echo esc_html( WKCD_VERSION ); ?></td></tr>
+					<tr><th>Update source</th><td><?php echo esc_html( WKCD_GITHUB_REPO ); ?></td></tr>
+					<tr><th>Last check</th><td><?php echo $state ? self::when( $state->getLastCheck() ) : 'Updater not loaded'; // phpcs:ignore ?></td></tr>
+					<tr><th>Newer version found</th><td><?php echo esc_html( $found ? $found->version : 'None' ); ?></td></tr>
+					<tr><th>Last update error</th><td><?php echo esc_html( $uerr ? $uerr['message'] . ' (' . wp_date( 'M j, g:i a', $uerr['time'] ) . ')' : 'None' ); ?></td></tr>
+				</tbody>
+			</table>
+			<?php if ( current_user_can( 'update_plugins' ) ) : ?>
+			<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" style="margin-top:12px">
+				<input type="hidden" name="action" value="wkcd_check_updates">
+				<?php wp_nonce_field( 'wkcd_check_updates' ); ?>
+				<?php submit_button( 'Check GitHub now', 'secondary', 'submit', false ); ?>
+			</form>
+			<?php endif; ?>
 
 			<h2>Data sources</h2>
 			<p>City of West Kelowna public GIS services (neighbourhoods, parks, facilities, bus stops, building permits), the City's yearly Building Statistics Summary PDFs, and Statistics Canada 2021 Census figures published in the City's map service.</p>
