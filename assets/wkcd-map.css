@@ -110,7 +110,7 @@
 /* Building permits dashboard */
 .wkcd-block { margin-top: 36px; }
 .wkcd-block > .wkcd-h3 { margin-bottom: 10px; }
-.wkcd-chart svg { display: block; overflow: visible; max-height: 340px; margin: 0 auto; }
+.wkcd-chart svg { display: block; overflow: visible; }
 .wkcd-chart text { font-family: inherit; }
 .wkcd-note { font-size: 0.85rem; color: var(--wkcd-ink); margin: 8px 0 0; }
 .wkcd-kpi-chg { font-size: 0.8rem; color: var(--wkcd-ink); margin-top: 2px; }

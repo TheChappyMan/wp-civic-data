@@ -156,9 +156,27 @@
 		});
 	};
 
+	/* Draw charts at the real on-screen width so text stays readable on phones. */
+	Permits.prototype.chartWidth = function (role) {
+		var w = this.q(role).clientWidth || 760;
+		return Math.max(300, Math.min(900, Math.round(w)));
+	};
+
 	Permits.prototype.renderCharts = function () {
 		this.monthChart();
 		this.yearChart();
+		var self = this;
+		if (!this._resizeBound) {
+			this._resizeBound = true;
+			var last = this.q('months').clientWidth, timer = null;
+			window.addEventListener('resize', function () {
+				clearTimeout(timer);
+				timer = setTimeout(function () {
+					var w = self.q('months').clientWidth;
+					if (Math.abs(w - last) > 30) { last = w; self.monthChart(); self.yearChart(); }
+				}, 200);
+			});
+		}
 	};
 
 	/* Month by month: this year (navy) vs last year (pink). */
@@ -174,13 +192,14 @@
 			});
 		}
 		var max = niceMax(Math.max.apply(null, rows.map(function (r) { return Math.max(r.a || 0, r.b || 0); })));
-		var W = 760, H = 300, L = 64, R = 8, T = 12, B = 30, pw = W - L - R, ph = H - T - B;
-		var slot = pw / 12, bw = Math.min(22, (slot - 10) / 2);
+		var W = this.chartWidth('months'), small = W < 520;
+		var H = small ? 240 : 300, L = small ? 44 : 64, R = 4, T = 12, B = 30, pw = W - L - R, ph = H - T - B;
+		var slot = pw / 12, bw = Math.max(3, Math.min(22, (slot - (small ? 4 : 10)) / 2));
 		var svg = '<svg viewBox="0 0 ' + W + ' ' + H + '" width="100%" role="img" aria-label="' + esc(mt.label + ' by month, ' + this.ly + ' compared with ' + (this.ly - 1)) + '">';
 		for (var g = 0; g <= 4; g++) {
 			var gv = max * g / 4, gy = T + ph - ph * g / 4;
 			svg += '<line x1="' + L + '" x2="' + (W - R) + '" y1="' + gy + '" y2="' + gy + '" stroke="' + GREY + '" stroke-opacity="' + (g === 0 ? 0.6 : 0.18) + '" stroke-width="1"/>';
-			svg += '<text x="' + (L - 8) + '" y="' + (gy + 4) + '" text-anchor="end" font-size="11" fill="' + GREY + '">' + esc(mt.fmt === 'money' ? fmt(gv, 'moneyShort') : fmt(gv)) + '</text>';
+			svg += '<text x="' + (L - 6) + '" y="' + (gy + 4) + '" text-anchor="end" font-size="' + (small ? 10 : 11) + '" fill="' + GREY + '">' + esc(mt.fmt === 'money' ? fmt(gv, 'moneyShort') : fmt(gv)) + '</text>';
 		}
 		function bar(x, v, fill, stroke) {
 			if (v === null || v === undefined) { return ''; }
@@ -194,7 +213,7 @@
 			svg += bar(x0, r.b, PINK, '#E8B4B4');
 			svg += bar(x0 + bw + 2, r.a, NAVY);
 			svg += '</g>';
-			svg += '<text x="' + (L + slot * i + slot / 2) + '" y="' + (H - 10) + '" text-anchor="middle" font-size="11" fill="' + GREY + '">' + MONTHS[i] + '</text>';
+			svg += '<text x="' + (L + slot * i + slot / 2) + '" y="' + (H - 10) + '" text-anchor="middle" font-size="' + (small ? 10 : 11) + '" fill="' + GREY + '">' + (slot < 26 ? MONTHS[i].charAt(0) : MONTHS[i]) + '</text>';
 		});
 		svg += '</svg>';
 		var box = this.q('months');
@@ -221,8 +240,10 @@
 		var years = Object.keys(an).map(Number).sort();
 		var rows = years.map(function (y) { return { y: y, v: an[y][mt.key], through: an[y].through }; });
 		var max = niceMax(Math.max.apply(null, rows.map(function (r) { return r.v || 0; })));
-		var W = 760, H = 240, L = 64, R = 8, T = 22, B = 30, pw = W - L - R, ph = H - T - B;
-		var slot = pw / Math.max(rows.length, 1), bw = Math.min(56, slot * 0.6);
+		var W = this.chartWidth('years'), small = W < 520;
+		var H = small ? 200 : 240, L = small ? 8 : 64, R = small ? 8 : 8, T = 22, B = 30, pw = W - L - R, ph = H - T - B;
+		var slot = pw / Math.max(rows.length, 1), bw = Math.min(56, slot * 0.66);
+		var labelSize = small && rows.length > 6 ? 9 : 11;
 		var svg = '<svg viewBox="0 0 ' + W + ' ' + H + '" width="100%" role="img" aria-label="' + esc(mt.label + ' by year') + '">';
 		svg += '<line x1="' + L + '" x2="' + (W - R) + '" y1="' + (T + ph) + '" y2="' + (T + ph) + '" stroke="' + GREY + '" stroke-opacity="0.6"/>';
 		rows.forEach(function (r, i) {
@@ -231,11 +252,11 @@
 			if (r.v !== null && r.v !== undefined) {
 				var h = Math.max(1, ph * r.v / max), y = T + ph - h, rr = Math.min(4, h);
 				svg += '<path d="M' + x + ',' + (T + ph) + 'V' + (y + rr) + 'Q' + x + ',' + y + ' ' + (x + rr) + ',' + y + 'H' + (x + bw - rr) + 'Q' + (x + bw) + ',' + y + ' ' + (x + bw) + ',' + (y + rr) + 'V' + (T + ph) + 'Z" fill="' + (partial ? MID : NAVY) + '"/>';
-				svg += '<text x="' + (x + bw / 2) + '" y="' + (y - 6) + '" text-anchor="middle" font-size="11" fill="rgba(0,0,0,0.8)">' + esc(mt.fmt === 'money' ? fmt(r.v, 'moneyShort') : fmt(r.v)) + '</text>';
+				svg += '<text x="' + (x + bw / 2) + '" y="' + (y - 6) + '" text-anchor="middle" font-size="' + labelSize + '" fill="rgba(0,0,0,0.8)">' + esc(mt.fmt === 'money' ? fmt(r.v, 'moneyShort') : fmt(r.v)) + '</text>';
 			} else {
 				svg += '<text x="' + (x + bw / 2) + '" y="' + (T + ph - 6) + '" text-anchor="middle" font-size="11" fill="' + GREY + '">n/a</text>';
 			}
-			svg += '<text x="' + (x + bw / 2) + '" y="' + (H - 10) + '" text-anchor="middle" font-size="11" fill="' + GREY + '">' + r.y + (partial ? '*' : '') + '</text>';
+			svg += '<text x="' + (x + bw / 2) + '" y="' + (H - 10) + '" text-anchor="middle" font-size="' + labelSize + '" fill="' + GREY + '">' + (small && rows.length > 6 ? "'" + String(r.y).slice(2) : r.y) + (partial ? '*' : '') + '</text>';
 		});
 		svg += '</svg>';
 		var last = rows[rows.length - 1];
