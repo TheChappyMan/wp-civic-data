@@ -106,3 +106,24 @@
 	.wkcd-kpi-val { font-size: 1.5rem; }
 	.wkcd-title { font-size: 1.4rem; }
 }
+
+/* Building permits dashboard */
+.wkcd-block { margin-top: 36px; }
+.wkcd-block > .wkcd-h3 { margin-bottom: 10px; }
+.wkcd-chart svg { display: block; overflow: visible; max-height: 340px; margin: 0 auto; }
+.wkcd-chart text { font-family: inherit; }
+.wkcd-note { font-size: 0.85rem; color: var(--wkcd-ink); margin: 8px 0 0; }
+.wkcd-kpi-chg { font-size: 0.8rem; color: var(--wkcd-ink); margin-top: 2px; }
+.wkcd .wkcd-bar-static { cursor: default; }
+.wkcd-permits .wkcd-bar { grid-template-columns: 300px minmax(0, 1fr) 80px; }
+.wkcd-pipeline { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 10px; margin: 14px 0 16px; }
+.wkcd-stage { background: rgba(1, 22, 64, 0.04); border-left: 3px solid var(--wkcd-navy); padding: 8px 12px; display: flex; flex-direction: column; }
+.wkcd-stage-val { font-size: 1.5rem; font-weight: 700; color: var(--wkcd-navy); line-height: 1.1; font-variant-numeric: tabular-nums; }
+.wkcd-stage-lab { font-size: 0.85rem; }
+.wkcd-detail .wkcd-h3 + .wkcd-dl { margin-top: 6px; }
+.wkcd-detail .wkcd-dl + .wkcd-h3 { margin-top: 18px; }
+.wkcd-tip span { display: block; }
+@media (max-width: 640px) {
+	.wkcd-permits .wkcd-bar { grid-template-columns: 1fr 64px; }
+	.wkcd-permits .wkcd-bar .wkcd-bar-track { grid-column: 1 / -1; grid-row: 2; }
+}

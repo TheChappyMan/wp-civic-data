@@ -1,6 +1,6 @@
 <?php
 /**
- * Caching, daily refresh, REST endpoint and shortcode.
+ * Caching, daily refresh, REST endpoints and shortcodes.
  */
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -9,25 +9,36 @@ if ( ! defined( 'ABSPATH' ) ) {
 
 class WKCD_Plugin {
 
-	const OPT_DATA   = 'wkcd_neighbourhoods_data';
 	const OPT_STATUS = 'wkcd_status';
 	const CRON_HOOK  = 'wkcd_daily_refresh';
 	const LOCK       = 'wkcd_refresh_lock';
+
+	/** Dataset key => option name where its last good copy is stored. */
+	const DATASETS = array(
+		'neighbourhoods' => 'wkcd_neighbourhoods_data',
+		'permits_live'   => 'wkcd_permits_live_data',
+		'permit_stats'   => 'wkcd_permit_stats_data',
+	);
+
+	const LABELS = array(
+		'neighbourhoods' => 'Neighbourhood map',
+		'permits_live'   => 'Building permits (live GIS)',
+		'permit_stats'   => 'Building permits (monthly PDFs)',
+	);
 
 	public static function init() {
 		add_action( self::CRON_HOOK, array( __CLASS__, 'refresh' ) );
 		add_action( 'rest_api_init', array( __CLASS__, 'routes' ) );
 		add_action( 'wp_enqueue_scripts', array( __CLASS__, 'register_assets' ) );
-		add_shortcode( 'wk_neighbourhood_map', array( __CLASS__, 'shortcode' ) );
+		add_shortcode( 'wk_neighbourhood_map', array( __CLASS__, 'shortcode_neighbourhoods' ) );
+		add_shortcode( 'wk_building_permits', array( __CLASS__, 'shortcode_permits' ) );
 	}
 
 	public static function activate() {
 		if ( ! wp_next_scheduled( self::CRON_HOOK ) ) {
 			// 3 a.m. Pacific is roughly 11:00 UTC.
-			$first = strtotime( 'tomorrow 11:00 UTC' );
-			wp_schedule_event( $first, 'daily', self::CRON_HOOK );
+			wp_schedule_event( strtotime( 'tomorrow 11:00 UTC' ), 'daily', self::CRON_HOOK );
 		}
-		// Build the first copy in the background a few seconds from now.
 		wp_schedule_single_event( time() + 5, self::CRON_HOOK );
 	}
 
@@ -35,44 +46,83 @@ class WKCD_Plugin {
 		wp_clear_scheduled_hook( self::CRON_HOOK );
 	}
 
-	/** Pull fresh data from the City. Keeps the last good copy if anything fails. */
-	public static function refresh() {
-		// add_option is atomic: it fails if another request already holds the lock.
+	/** Status for every dataset. Older versions stored one flat status for the map. */
+	public static function get_status() {
+		$s = get_option( self::OPT_STATUS, array() );
+		if ( isset( $s['last_attempt'] ) && ! isset( $s['neighbourhoods'] ) ) {
+			$s = array( 'neighbourhoods' => $s );
+		}
+		return is_array( $s ) ? $s : array();
+	}
+
+	/** Pull fresh data from the City. Each dataset keeps its last good copy if its refresh fails. */
+	public static function refresh( $only = null ) {
 		$lock = get_option( self::LOCK );
-		if ( $lock && (int) $lock > time() - 5 * MINUTE_IN_SECONDS ) {
+		if ( $lock && (int) $lock > time() - 10 * MINUTE_IN_SECONDS ) {
 			return new WP_Error( 'wkcd_locked', 'A refresh is already running. Try again in a minute.' );
 		}
 		delete_option( self::LOCK ); // Clear a stale lock left by a crashed run.
 		if ( ! add_option( self::LOCK, time(), '', false ) ) {
 			return new WP_Error( 'wkcd_locked', 'A refresh is already running. Try again in a minute.' );
 		}
-
-		$status                 = get_option( self::OPT_STATUS, array() );
-		$status['last_attempt'] = time();
-
-		$data = WKCD_Neighbourhoods::build();
-
-		if ( is_wp_error( $data ) ) {
-			$status['last_error'] = $data->get_error_message();
-		} else {
-			update_option( self::OPT_DATA, $data, false );
-			$status['last_success'] = time();
-			$status['last_error']   = '';
-			$status['count']        = count( $data['neighbourhoods']['features'] );
+		if ( function_exists( 'set_time_limit' ) ) {
+			@set_time_limit( 300 ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
 		}
+
+		$status = self::get_status();
+		$errors = array();
+
+		foreach ( self::DATASETS as $key => $opt ) {
+			if ( $only && $only !== $key ) {
+				continue;
+			}
+			$st                 = $status[ $key ] ?? array();
+			$st['last_attempt'] = time();
+
+			try {
+				switch ( $key ) {
+					case 'neighbourhoods':
+						$data = WKCD_Neighbourhoods::build();
+						break;
+					case 'permits_live':
+						$data = WKCD_Permits_Live::build( get_option( self::DATASETS['neighbourhoods'] ) );
+						break;
+					case 'permit_stats':
+						$data = WKCD_Permit_Stats::build();
+						break;
+					default:
+						$data = new WP_Error( 'wkcd_unknown', 'Unknown dataset' );
+				}
+			} catch ( \Throwable $e ) {
+				$data = new WP_Error( 'wkcd_exception', $e->getMessage() );
+			}
+
+			if ( is_wp_error( $data ) ) {
+				$st['last_error'] = $data->get_error_message();
+				$errors[]         = $key . ': ' . $st['last_error'];
+			} else {
+				update_option( $opt, $data, false );
+				$st['last_success'] = time();
+				$st['last_error']   = '';
+				$st['issues']       = $data['issues'] ?? array();
+			}
+			$status[ $key ] = $st;
+		}
+
 		update_option( self::OPT_STATUS, $status, false );
 		delete_option( self::LOCK );
-		return $data;
+		return $errors ? new WP_Error( 'wkcd_partial', implode( ' | ', $errors ) ) : true;
 	}
 
 	/**
-	 * Returns cached data only. Public visitors never trigger a City fetch directly;
+	 * Cached data only. Public visitors never trigger a City fetch directly;
 	 * if nothing is cached yet, a background refresh is queued instead.
 	 */
-	public static function get_data() {
-		$data = get_option( self::OPT_DATA );
+	public static function get_data( $key ) {
+		$data = get_option( self::DATASETS[ $key ] );
 		if ( empty( $data ) ) {
-			if ( ! self::single_queued() ) {
+			$next = wp_next_scheduled( self::CRON_HOOK );
+			if ( ! $next || $next - time() > 10 * MINUTE_IN_SECONDS ) {
 				wp_schedule_single_event( time() + 10, self::CRON_HOOK );
 			}
 			return new WP_Error( 'wkcd_empty', 'Data is being prepared.' );
@@ -80,10 +130,16 @@ class WKCD_Plugin {
 		return $data;
 	}
 
-	/** True if a one-off refresh is already queued in the next 10 minutes. */
-	private static function single_queued() {
-		$next = wp_next_scheduled( self::CRON_HOOK );
-		return $next && $next - time() < 10 * MINUTE_IN_SECONDS;
+	private static function respond( $data ) {
+		if ( is_wp_error( $data ) ) {
+			$err = new WP_REST_Response( array( 'error' => 'Data is not available right now.' ), 503 );
+			$err->header( 'Retry-After', '120' );
+			$err->header( 'Cache-Control', 'no-store' );
+			return $err;
+		}
+		$res = new WP_REST_Response( $data, 200 );
+		$res->header( 'Cache-Control', 'public, max-age=3600' );
+		return $res;
 	}
 
 	public static function routes() {
@@ -94,19 +150,172 @@ class WKCD_Plugin {
 				'methods'             => 'GET',
 				'permission_callback' => '__return_true',
 				'callback'            => function () {
-					$data = self::get_data();
-					if ( is_wp_error( $data ) ) {
-						$err = new WP_REST_Response( array( 'error' => 'Data is not available right now.' ), 503 );
-						$err->header( 'Retry-After', '120' );
-						$err->header( 'Cache-Control', 'no-store' );
-						return $err;
-					}
-					$res = new WP_REST_Response( $data, 200 );
-					$res->header( 'Cache-Control', 'public, max-age=3600' );
-					return $res;
+					return self::respond( self::get_data( 'neighbourhoods' ) );
 				},
 			)
 		);
+		register_rest_route(
+			'wkcd/v1',
+			'/permits',
+			array(
+				'methods'             => 'GET',
+				'permission_callback' => '__return_true',
+				'callback'            => function () {
+					return self::respond( self::assemble_permits() );
+				},
+			)
+		);
+	}
+
+	/** Combine the PDF statistics and the live GIS data into what the dashboard needs. */
+	public static function assemble_permits() {
+		$stats = get_option( self::DATASETS['permit_stats'] );
+		$live  = get_option( self::DATASETS['permits_live'] );
+		if ( empty( $stats ) && empty( $live ) ) {
+			self::get_data( 'permit_stats' ); // Queues a refresh.
+			return new WP_Error( 'wkcd_empty', 'Data is being prepared.' );
+		}
+
+		$out = array(
+			'updated' => max( $stats['updated'] ?? '', $live['updated'] ?? '' ),
+			'source'  => WKCD_Permit_Stats::PAGE_URL,
+			'monthly' => null,
+			'live'    => null,
+		);
+
+		if ( ! empty( $stats['years'] ) ) {
+			$series = array(); // year => month => {value, permits, units}
+			$groups = array(); // year => group => {value, permits}
+			$gmonth = array(); // year => months with a verified breakdown
+			$units  = array(); // year => unit type => count
+			$latest = array( 0, 0 );
+
+			foreach ( $stats['years'] as $y => $yd ) {
+				foreach ( $yd['months'] as $m => $d ) {
+					$series[ $y ][ $m ] = array(
+						'value'   => $d['value'],
+						'permits' => $d['permits'],
+						'units'   => $d['units_total'],
+					);
+					if ( $y > $latest[0] || ( $y === $latest[0] && $m > $latest[1] ) ) {
+						$latest = array( (int) $y, (int) $m );
+					}
+					if ( ! empty( $d['groups'] ) ) {
+						$gmonth[ $y ][] = (int) $m;
+						foreach ( $d['groups'] as $g => $gv ) {
+							$groups[ $y ][ $g ]['value']   = ( $groups[ $y ][ $g ]['value'] ?? 0 ) + $gv['value'];
+							$groups[ $y ][ $g ]['permits'] = ( $groups[ $y ][ $g ]['permits'] ?? 0 ) + $gv['permits'];
+						}
+					}
+					foreach ( (array) $d['units'] as $uk => $uv ) {
+						$units[ $y ][ $uk ] = ( $units[ $y ][ $uk ] ?? 0 ) + (int) $uv;
+					}
+				}
+			}
+			// Fill earlier years from the comparison box where that year's own PDF is missing.
+			foreach ( $stats['years'] as $y => $yd ) {
+				foreach ( $yd['months'] as $m => $d ) {
+					foreach ( (array) $d['prior'] as $py => $pv ) {
+						if ( ! isset( $series[ $py ][ $m ] ) ) {
+							$series[ $py ][ $m ] = array(
+								'value'   => $pv['value'],
+								'permits' => $pv['permits'],
+								'units'   => null,
+								'from'    => 'comparison',
+							);
+						}
+					}
+				}
+			}
+			ksort( $series );
+			foreach ( $series as &$s ) {
+				ksort( $s );
+			}
+			unset( $s );
+
+			// Same-period comparison straight from the latest page.
+			list( $ly, $lm ) = $latest;
+			$latest_page     = $stats['years'][ $ly ]['months'][ $lm ];
+			$prev            = $latest_page['prior'][ $ly - 1 ] ?? null;
+			$ytd_units       = 0;
+			$ytd_units_prev  = 0;
+			$have_prev_units = true;
+			for ( $m = 1; $m <= $lm; $m++ ) {
+				$ytd_units += (int) ( $series[ $ly ][ $m ]['units'] ?? 0 );
+				if ( isset( $series[ $ly - 1 ][ $m ]['units'] ) && null !== $series[ $ly - 1 ][ $m ]['units'] ) {
+					$ytd_units_prev += (int) $series[ $ly - 1 ][ $m ]['units'];
+				} else {
+					$have_prev_units = false;
+				}
+			}
+
+			// Annual totals use the City's own year-to-date figures (they include later revisions),
+			// taken from the latest month available for each year.
+			$annual = array();
+			foreach ( $series as $y => $months ) {
+				$ytd   = null;
+				$own   = $stats['years'][ $y ]['months'] ?? array();
+				if ( $own ) {
+					$last = max( array_keys( $own ) );
+					$ytd  = array( $own[ $last ]['ytd_value'], $own[ $last ]['ytd_permits'], $last );
+				} else {
+					// Year known only from a later PDF's comparison box.
+					foreach ( $stats['years'] as $ly2 => $yd2 ) {
+						if ( $ly2 <= $y ) {
+							continue;
+						}
+						$last = max( array_keys( $yd2['months'] ) );
+						if ( isset( $yd2['months'][ $last ]['prior'][ $y ] ) && ( ! $ytd || $last > $ytd[2] ) ) {
+							$pv  = $yd2['months'][ $last ]['prior'][ $y ];
+							$ytd = array( $pv['ytd_value'], $pv['ytd_permits'], $last );
+						}
+					}
+				}
+				$units       = 0;
+				$units_known = true;
+				foreach ( $months as $d ) {
+					if ( null === $d['units'] ) {
+						$units_known = false;
+					} else {
+						$units += $d['units'];
+					}
+				}
+				$annual[ $y ] = array(
+					'value'   => $ytd ? $ytd[0] : null,
+					'permits' => $ytd ? $ytd[1] : null,
+					'through' => $ytd ? $ytd[2] : null, // Last month the total covers.
+					'units'   => $units_known ? $units : null,
+				);
+			}
+
+			$out['monthly'] = array(
+				'latest'   => array( 'year' => $ly, 'month' => $lm ),
+				'ytd'      => array(
+					'value'          => $latest_page['ytd_value'],
+					'permits'        => $latest_page['ytd_permits'],
+					'units'          => $ytd_units,
+					'prev_value'     => $prev['ytd_value'] ?? null,
+					'prev_permits'   => $prev['ytd_permits'] ?? null,
+					'prev_units'     => $have_prev_units ? $ytd_units_prev : null,
+				),
+				'series'   => $series,
+				'annual'   => $annual,
+				'groups'   => $groups,
+				'g_months' => $gmonth,
+				'units'    => $units,
+				'pdfs'     => array_map(
+					function ( $yd ) {
+						return $yd['url'] ?? '';
+					},
+					$stats['years']
+				),
+			);
+		}
+
+		if ( ! empty( $live ) ) {
+			$out['live'] = $live;
+		}
+		return $out;
 	}
 
 	public static function register_assets() {
@@ -114,9 +323,18 @@ class WKCD_Plugin {
 		wp_register_script( 'wkcd-leaflet', WKCD_URL . 'assets/leaflet/leaflet.js', array(), '1.9.4', true );
 		wp_register_style( 'wkcd-map', WKCD_URL . 'assets/wkcd-map.css', array( 'wkcd-leaflet' ), WKCD_VERSION );
 		wp_register_script( 'wkcd-map', WKCD_URL . 'assets/wkcd-map.js', array( 'wkcd-leaflet' ), WKCD_VERSION, true );
+		wp_register_script( 'wkcd-permits', WKCD_URL . 'assets/wkcd-permits.js', array( 'wkcd-leaflet' ), WKCD_VERSION, true );
 	}
 
-	public static function shortcode( $atts ) {
+	private static function enqueue( $script ) {
+		if ( ! wp_style_is( 'wkcd-map', 'registered' ) ) {
+			self::register_assets();
+		}
+		wp_enqueue_style( 'wkcd-map' );
+		wp_enqueue_script( $script );
+	}
+
+	public static function shortcode_neighbourhoods( $atts ) {
 		$atts = shortcode_atts(
 			array(
 				'title'  => 'West Kelowna Neighbourhoods',
@@ -125,13 +343,7 @@ class WKCD_Plugin {
 			$atts,
 			'wk_neighbourhood_map'
 		);
-
-		if ( ! wp_style_is( 'wkcd-map', 'registered' ) ) {
-			self::register_assets();
-		}
-		wp_enqueue_style( 'wkcd-map' );
-		wp_enqueue_script( 'wkcd-map' );
-
+		self::enqueue( 'wkcd-map' );
 		$id = 'wkcd-' . wp_rand( 1000, 999999 );
 
 		ob_start();
@@ -162,6 +374,79 @@ class WKCD_Plugin {
 				<div class="wkcd-bars" data-role="bars"></div>
 				<div class="wkcd-tablewrap" data-role="table" hidden></div>
 			</div>
+			<footer class="wkcd-foot" data-role="foot"></footer>
+			<div class="wkcd-tip" data-role="tip" role="tooltip" hidden></div>
+			<noscript><p>This dashboard needs JavaScript turned on.</p></noscript>
+		</section>
+		<?php
+		return ob_get_clean();
+	}
+
+	public static function shortcode_permits( $atts ) {
+		$atts = shortcode_atts(
+			array(
+				'title'  => 'West Kelowna Building Permits',
+				'height' => '480',
+			),
+			$atts,
+			'wk_building_permits'
+		);
+		self::enqueue( 'wkcd-permits' );
+		$id = 'wkcd-' . wp_rand( 1000, 999999 );
+
+		ob_start();
+		?>
+		<section class="wkcd wkcd-permits" id="<?php echo esc_attr( $id ); ?>"
+			data-endpoint="<?php echo esc_url( rest_url( 'wkcd/v1/permits' ) ); ?>"
+			data-height="<?php echo esc_attr( absint( $atts['height'] ) ); ?>"
+			aria-label="<?php echo esc_attr( $atts['title'] ); ?>">
+			<header class="wkcd-head">
+				<h2 class="wkcd-title"><?php echo esc_html( $atts['title'] ); ?></h2>
+				<p class="wkcd-sub" data-role="sub">Permits issued, construction value and new homes, from the City of West Kelowna's monthly building statistics and permit records.</p>
+			</header>
+			<div class="wkcd-kpis" data-role="kpis" aria-live="polite"></div>
+
+			<div class="wkcd-block">
+				<div class="wkcd-rank-head">
+					<h3 class="wkcd-h3" data-role="month-title">Month by month</h3>
+					<div class="wkcd-controls" role="group" aria-label="Choose a measure" data-role="metrics"></div>
+				</div>
+				<div class="wkcd-chart" data-role="months"></div>
+				<div class="wkcd-legend" data-role="months-legend"></div>
+			</div>
+
+			<div class="wkcd-block">
+				<h3 class="wkcd-h3" data-role="year-title">Year by year</h3>
+				<div class="wkcd-chart" data-role="years"></div>
+			</div>
+
+			<div class="wkcd-block">
+				<h3 class="wkcd-h3" data-role="group-title">What is being built</h3>
+				<div class="wkcd-bars" data-role="groups"></div>
+				<p class="wkcd-note" data-role="group-note"></p>
+			</div>
+
+			<div class="wkcd-block" data-role="live-block">
+				<h3 class="wkcd-h3">Active permits right now</h3>
+				<p class="wkcd-note">Permits in review, plus permits issued in the last two years that are not yet finaled.</p>
+				<div class="wkcd-pipeline" data-role="pipeline"></div>
+				<div class="wkcd-grid">
+					<div class="wkcd-mapwrap">
+						<div class="wkcd-map" data-role="map" style="height:<?php echo esc_attr( absint( $atts['height'] ) ); ?>px"></div>
+						<div class="wkcd-layers" role="group" aria-label="Map layers" data-role="layers"></div>
+					</div>
+					<aside class="wkcd-detail" data-role="detail"></aside>
+				</div>
+			</div>
+
+			<div class="wkcd-block">
+				<div class="wkcd-rank-head">
+					<h3 class="wkcd-h3">Monthly figures</h3>
+					<button type="button" class="wkcd-link" data-role="toggle-table" aria-expanded="false">View as table</button>
+				</div>
+				<div class="wkcd-tablewrap" data-role="table" hidden></div>
+			</div>
+
 			<footer class="wkcd-foot" data-role="foot"></footer>
 			<div class="wkcd-tip" data-role="tip" role="tooltip" hidden></div>
 			<noscript><p>This dashboard needs JavaScript turned on.</p></noscript>

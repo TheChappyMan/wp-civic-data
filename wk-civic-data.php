@@ -1,8 +1,8 @@
 <?php
 /**
  * Plugin Name:       West Kelowna Civic Data
- * Description:       Civic data dashboards built from City of West Kelowna open GIS data. Shortcode: [wk_neighbourhood_map]. Data refreshes automatically once a day.
- * Version:           1.1.0
+ * Description:       Civic data dashboards built from City of West Kelowna open GIS data. Shortcodes: [wk_neighbourhood_map] and [wk_building_permits]. Data refreshes automatically once a day.
+ * Version:           1.2.0
  * Requires at least: 6.0
  * Requires PHP:      7.4
  * Author:            Justin Chapman
@@ -15,7 +15,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'WKCD_VERSION', '1.1.0' );
+define( 'WKCD_VERSION', '1.2.0' );
 
 // GitHub repo that WordPress checks for new releases.
 define( 'WKCD_GITHUB_REPO', 'https://github.com/TheChappyMan/wp-civic-data/' );
@@ -25,6 +25,8 @@ define( 'WKCD_URL', plugin_dir_url( __FILE__ ) );
 
 require_once WKCD_DIR . 'includes/class-wkcd-geo.php';
 require_once WKCD_DIR . 'includes/class-wkcd-neighbourhoods.php';
+require_once WKCD_DIR . 'includes/class-wkcd-permits-live.php';
+require_once WKCD_DIR . 'includes/class-wkcd-permit-stats.php';
 require_once WKCD_DIR . 'includes/class-wkcd-plugin.php';
 require_once WKCD_DIR . 'includes/class-wkcd-admin.php';
 

@@ -2,7 +2,7 @@
 
 WordPress plugin for justinchapman.org. Civic dashboards built from City of West Kelowna public GIS data and Statistics Canada 2021 Census figures.
 
-- Shortcode: `[wk_neighbourhood_map]`
+- Shortcodes: `[wk_neighbourhood_map]`, `[wk_building_permits]`
 - Status page: Tools > WK Civic Data
 - Data refreshes daily from the City's map server.
 
@@ -18,4 +18,5 @@ WordPress plugin for justinchapman.org. Civic dashboards built from City of West
 
 - Leaflet 1.9.4 (BSD-2-Clause)
 - Plugin Update Checker by Janis Elsts (MIT)
+- PdfParser by Sebastien Malot (LGPL-3.0)
 - Map tiles: OpenStreetMap contributors

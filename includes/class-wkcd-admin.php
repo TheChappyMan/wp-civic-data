@@ -46,9 +46,8 @@ class WKCD_Admin {
 		if ( ! current_user_can( 'manage_options' ) ) {
 			return;
 		}
-		$s    = get_option( WKCD_Plugin::OPT_STATUS, array() );
-		$next = wp_next_scheduled( WKCD_Plugin::CRON_HOOK );
-		$data = get_option( WKCD_Plugin::OPT_DATA );
+		$status = WKCD_Plugin::get_status();
+		$next   = wp_next_scheduled( WKCD_Plugin::CRON_HOOK );
 		?>
 		<div class="wrap">
 			<h1>West Kelowna Civic Data</h1>
@@ -56,35 +55,55 @@ class WKCD_Admin {
 				<?php if ( 'ok' === $_GET['wkcd'] ) : // phpcs:ignore ?>
 					<div class="notice notice-success"><p>Data refreshed from the City.</p></div>
 				<?php else : ?>
-					<div class="notice notice-error"><p>Refresh failed. The last good copy is still being shown on your site. Details below.</p></div>
+					<div class="notice notice-error"><p>Part of the refresh failed. The last good copy is still shown on your site. Details below.</p></div>
 				<?php endif; ?>
 			<?php endif; ?>
 
-			<h2>How to use it</h2>
-			<p>Add this shortcode to any page or post (a Shortcode block works):</p>
-			<p><code>[wk_neighbourhood_map]</code></p>
-			<p>Optional settings: <code>[wk_neighbourhood_map title="Our Neighbourhoods" height="600"]</code></p>
+			<h2>Shortcodes</h2>
+			<p>Add one to any page with a Shortcode block:</p>
+			<ul style="list-style:disc;margin-left:20px">
+				<li><code>[wk_neighbourhood_map]</code> neighbourhood map</li>
+				<li><code>[wk_building_permits]</code> building permits dashboard</li>
+			</ul>
+			<p>Both accept <code>title="..."</code> and <code>height="..."</code>.</p>
 
 			<h2>Status</h2>
-			<table class="widefat striped" style="max-width:720px">
+			<table class="widefat striped" style="max-width:900px">
+				<thead><tr><th>Data</th><th>Last successful refresh</th><th>Last error</th></tr></thead>
 				<tbody>
-					<tr><th>Last successful refresh</th><td><?php echo self::when( $s['last_success'] ?? 0 ); // phpcs:ignore ?></td></tr>
-					<tr><th>Last attempt</th><td><?php echo self::when( $s['last_attempt'] ?? 0 ); // phpcs:ignore ?></td></tr>
-					<tr><th>Last error</th><td><?php echo esc_html( ! empty( $s['last_error'] ) ? $s['last_error'] : 'None' ); ?></td></tr>
-					<tr><th>Neighbourhoods loaded</th><td><?php echo esc_html( $data ? count( $data['neighbourhoods']['features'] ) : 0 ); ?></td></tr>
-					<tr><th>Next automatic refresh</th><td><?php echo $next ? self::when_future( $next ) : 'Not scheduled. Deactivate and reactivate the plugin to fix.'; // phpcs:ignore ?></td></tr>
+				<?php foreach ( WKCD_Plugin::LABELS as $key => $label ) : $st = $status[ $key ] ?? array(); ?>
+					<tr>
+						<th><?php echo esc_html( $label ); ?></th>
+						<td><?php echo self::when( $st['last_success'] ?? 0 ); // phpcs:ignore ?></td>
+						<td><?php echo esc_html( ! empty( $st['last_error'] ) ? $st['last_error'] : 'None' ); ?></td>
+					</tr>
+				<?php endforeach; ?>
 				</tbody>
 			</table>
+			<p>Next automatic refresh: <?php echo $next ? self::when_future( $next ) : 'Not scheduled. Deactivate and reactivate the plugin to fix.'; // phpcs:ignore ?></p>
+
+			<?php $issues = $status['permit_stats']['issues'] ?? array(); ?>
+			<h2>PDF checks</h2>
+			<?php if ( $issues ) : ?>
+				<div class="notice notice-warning inline"><p><strong><?php echo esc_html( count( $issues ) ); ?> item(s) need a look.</strong> These months are either hidden or shown without a category breakdown, so no unchecked number reaches your site.</p></div>
+				<ul style="list-style:disc;margin-left:20px">
+					<?php foreach ( $issues as $i ) : ?>
+						<li><?php echo esc_html( $i ); ?></li>
+					<?php endforeach; ?>
+				</ul>
+			<?php else : ?>
+				<p>Every month read from the City's PDFs passed its checks.</p>
+			<?php endif; ?>
 
 			<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" style="margin-top:16px">
 				<input type="hidden" name="action" value="wkcd_refresh">
 				<?php wp_nonce_field( 'wkcd_refresh' ); ?>
 				<?php submit_button( 'Refresh now', 'primary', 'submit', false ); ?>
-				<span class="description" style="margin-left:8px">Takes up to a minute.</span>
+				<span class="description" style="margin-left:8px">The first run reads every yearly PDF and can take a couple of minutes.</span>
 			</form>
 
 			<h2>Data sources</h2>
-			<p>City of West Kelowna public GIS service (neighbourhood boundaries, parks, community facilities, bus stops) and Statistics Canada 2021 Census dissemination areas, as published in the same City service.</p>
+			<p>City of West Kelowna public GIS services (neighbourhoods, parks, facilities, bus stops, building permits), the City's yearly Building Statistics Summary PDFs, and Statistics Canada 2021 Census figures published in the City's map service.</p>
 		</div>
 		<?php
 	}
