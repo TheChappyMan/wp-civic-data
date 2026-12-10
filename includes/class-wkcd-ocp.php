@@ -164,7 +164,7 @@ class WKCD_OCP {
 		unset( $addr );
 
 		$empty = array( 'features' => array() );
-		return self::compute(
+		$out   = self::compute(
 			$lu300,
 			$lu100,
 			$city,
@@ -180,6 +180,63 @@ class WKCD_OCP {
 			),
 			$neighbourhoods
 		);
+		if ( is_array( $out ) ) {
+			$out['apps'] = self::applications();
+		}
+		return $out;
+	}
+
+	/** Plain-language OCP content (designations, development permit areas, targets, schedules). */
+	public static function content() {
+		static $c = null;
+		if ( null === $c ) {
+			$c = include WKCD_DIR . 'includes/ocp-content.php';
+		}
+		return $c;
+	}
+
+	/**
+	 * Open development applications from the City's map.
+	 * Each row: [lat, lon, type, status, summary, file number, date entered (Y-m-d)].
+	 */
+	public static function applications() {
+		$rows = array();
+		$seen = array();
+		for ( $layer = 0; $layer <= 12; $layer++ ) {
+			$d = self::fetch( 'WM_DevelopmentApplications', $layer, 'WKFileNo,Type,Status,PublicNotSummary,dateEntered' );
+			if ( is_wp_error( $d ) ) {
+				continue;
+			}
+			foreach ( $d['features'] as $f ) {
+				$c = $f['geometry']['coordinates'] ?? null;
+				if ( ( $f['geometry']['type'] ?? '' ) !== 'Point' || ! is_array( $c ) ) {
+					continue;
+				}
+				$p    = $f['properties'] ?? array();
+				$file = sanitize_text_field( (string) ( $p['WKFileNo'] ?? '' ) );
+				$type = sanitize_text_field( (string) ( $p['Type'] ?? '' ) );
+				$key  = $file . '|' . $type;
+				if ( '' !== $file && isset( $seen[ $key ] ) ) {
+					continue;
+				}
+				$seen[ $key ] = true;
+				$sum          = trim( preg_replace( '/\s+/', ' ', wp_strip_all_tags( (string) ( $p['PublicNotSummary'] ?? '' ) ) ) );
+				if ( strlen( $sum ) > 400 ) {
+					$sum = substr( $sum, 0, 397 ) . '...';
+				}
+				$date   = is_numeric( $p['dateEntered'] ?? null ) ? gmdate( 'Y-m-d', (int) ( $p['dateEntered'] / 1000 ) ) : '';
+				$rows[] = array(
+					round( (float) $c[1], 5 ),
+					round( (float) $c[0], 5 ),
+					$type,
+					sanitize_text_field( (string) ( $p['Status'] ?? '' ) ),
+					sanitize_text_field( $sum ),
+					$file,
+					$date,
+				);
+			}
+		}
+		return $rows;
 	}
 
 	private static function store_addresses( $features ) {

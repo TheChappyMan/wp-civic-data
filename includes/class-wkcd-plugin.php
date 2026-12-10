@@ -183,7 +183,12 @@ class WKCD_Plugin {
 				'methods'             => 'GET',
 				'permission_callback' => '__return_true',
 				'callback'            => function () {
-					return self::respond( self::get_data( 'ocp' ) );
+					$d = self::get_data( 'ocp' );
+					if ( ! is_wp_error( $d ) ) {
+						$d['content'] = WKCD_OCP::content();
+						$d['actuals'] = self::ocp_actuals();
+					}
+					return self::respond( $d );
 				},
 			)
 		);
@@ -245,6 +250,22 @@ class WKCD_Plugin {
 	}
 
 	/** Combine the PDF statistics and the live GIS data into what the dashboard needs. */
+	/** New homes in building permits issued each year, from the City's monthly summaries. */
+	public static function ocp_actuals() {
+		$p = self::assemble_permits();
+		if ( empty( $p['monthly']['annual'] ) ) {
+			return null;
+		}
+		$years = array();
+		foreach ( $p['monthly']['annual'] as $y => $a ) {
+			if ( null !== $a['units'] ) {
+				$years[ $y ] = array( 'units' => (int) $a['units'], 'through' => (int) $a['through'] );
+			}
+		}
+		ksort( $years );
+		return array( 'homes' => $years, 'source' => WKCD_Permit_Stats::PAGE_URL );
+	}
+
 	public static function assemble_permits() {
 		$stats = get_option( self::DATASETS['permit_stats'] );
 		$live  = get_option( self::DATASETS['permits_live'] );
@@ -564,7 +585,7 @@ class WKCD_Plugin {
 		ob_start();
 		?>
 		<section class="wkcd wkcd-ocp" id="<?php echo esc_attr( $id ); ?>"
-			data-endpoint="<?php echo esc_url( self::data_url( 'wkcd/v1/ocp', 'ocp' ) ); ?>"
+			data-endpoint="<?php echo esc_url( self::data_url( 'wkcd/v1/ocp', array( 'ocp', 'permit_stats' ) ) ); ?>"
 			data-search="<?php echo esc_url( rest_url( 'wkcd/v1/ocp/search' ) ); ?>"
 			data-lookup="<?php echo esc_url( rest_url( 'wkcd/v1/ocp/lookup' ) ); ?>"
 			aria-label="<?php echo esc_attr( $atts['title'] ); ?>">
@@ -617,6 +638,22 @@ class WKCD_Plugin {
 			<div class="wkcd-block">
 				<h3 class="wkcd-h3">Growth areas and protections</h3>
 				<div class="wkcd-pipeline" data-role="coverage"></div>
+			</div>
+
+			<div class="wkcd-block">
+				<h3 class="wkcd-h3">What each land use designation means</h3>
+				<p class="wkcd-note">Plain-language summaries of the OCP's land use table. Open one to see its purpose, the uses it supports and its maximum height.</p>
+				<div class="wkcd-explain" data-role="explain"></div>
+			</div>
+
+			<div class="wkcd-block">
+				<h3 class="wkcd-h3">Growth the OCP plans for</h3>
+				<div class="wkcd-targets" data-role="targets"></div>
+			</div>
+
+			<div class="wkcd-block">
+				<h3 class="wkcd-h3">OCP maps and documents</h3>
+				<div data-role="docs"></div>
 			</div>
 
 			<footer class="wkcd-foot" data-role="foot"></footer>
