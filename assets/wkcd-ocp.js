@@ -330,10 +330,60 @@
 		fetch(this.root.getAttribute('data-lookup') + '?lat=' + encodeURIComponent(lat) + '&lon=' + encodeURIComponent(lon), { credentials: 'same-origin' })
 			.then(function (r) { return r.json().then(function (j) { return { ok: r.ok, j: j }; }); })
 			.then(function (res) {
-				if (!res.ok) { box.innerHTML = '<p class="wkcd-error">' + esc(res.j && res.j.error ? res.j.error : 'Lookup failed. Please try again.') + '</p>'; return; }
+				if (!res.ok) {
+					// The City's map server is down or busy: answer from the map data already on the page.
+					if (res.j && res.j.error && /not responding|did not respond/.test(res.j.error)) { self.renderResult(self.localLookup(lat, lon), label, where); return; }
+					box.innerHTML = '<p class="wkcd-error">' + esc(res.j && res.j.error ? res.j.error : 'Lookup failed. Please try again.') + '</p>';
+					return;
+				}
 				self.renderResult(res.j, label, where);
 			})
-			.catch(function () { box.innerHTML = '<p class="wkcd-error">Lookup failed. Please try again.</p>'; });
+			.catch(function () { self.renderResult(self.localLookup(lat, lon), label, where); });
+	};
+
+	/* Point in polygon for GeoJSON Polygon / MultiPolygon (with holes). */
+	function inRing(x, y, ring) {
+		var inside = false;
+		for (var i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+			var xi = ring[i][0], yi = ring[i][1], xj = ring[j][0], yj = ring[j][1];
+			if (((yi > y) !== (yj > y)) && (x < (xj - xi) * (y - yi) / (yj - yi) + xi)) { inside = !inside; }
+		}
+		return inside;
+	}
+	function inGeom(x, y, g) {
+		if (!g) { return false; }
+		var polys = g.type === 'Polygon' ? [g.coordinates] : (g.type === 'MultiPolygon' ? g.coordinates : []);
+		for (var p = 0; p < polys.length; p++) {
+			if (inRing(x, y, polys[p][0])) {
+				var hole = false;
+				for (var h = 1; h < polys[p].length; h++) { if (inRing(x, y, polys[p][h])) { hole = true; break; } }
+				if (!hole) { return true; }
+			}
+		}
+		return false;
+	}
+	function hitIn(fc, lat, lon) {
+		var fs = (fc && fc.features) || [];
+		for (var i = 0; i < fs.length; i++) { if (inGeom(lon, lat, fs[i].geometry)) { return fs[i]; } }
+		return null;
+	}
+
+	/* Answer a lookup from the map data already loaded on the page (used when the City's server is down). */
+	OCP.prototype.localLookup = function (lat, lon) {
+		var d = this.data, L = d.layers || {}, names = d.dpa_names || {};
+		var f = hitIn(d.landuse, lat, lon), c = hitIn(L.centres, lat, lon);
+		var r = {
+			offline: true,
+			ocp: f ? { code: f.properties.c, name: this.names[f.properties.c] || f.properties.c, group: f.properties.g } : null,
+			changed_group: f ? !!f.properties.x : false,
+			centre: c ? ((c.properties && c.properties.n) || 'Yes') : null,
+			in_growth: !!hitIn(L.growth, lat, lon),
+			in_alr: !!hitIn(L.alr, lat, lon),
+			business_park: !!hitIn(L.bpark, lat, lon),
+			dpa: []
+		};
+		Object.keys(names).forEach(function (id) { if (hitIn(L['dpa' + id], lat, lon)) { r.dpa.push(names[id]); } });
+		return r;
 	};
 
 	OCP.prototype.renderResult = function (r, label, where) {
@@ -343,6 +393,18 @@
 		var ocp = r.ocp, prev = r.ocp_prev, changed = '';
 		if (ocp && prev && ocp.group !== prev.group) { changed = '<span class="wkcd-badge">Changed group</span>'; }
 		var ocpTxt = ocp ? '<span class="wkcd-sw" style="background:' + this.G(ocp.group).color + '"></span>' + esc(ocp.name || ocp.code) + '<small>' + esc(this.G(ocp.group).label) + '</small>' : 'Not designated';
+		if (r.offline) {
+			var html = '<div class="wkcd-card"><h4 class="wkcd-h3">' + esc(label) + '</h4>' +
+				'<p class="wkcd-note">The City\'s map server is not responding right now, so this is a quick answer from the map data saved on this page. Zoning, the previous OCP and the hillside permit area can\'t be checked until the City\'s server is back. Try again later for the full result.</p><dl class="wkcd-dl">' +
+				row('Current OCP land use', ocpTxt) +
+				row('Changed group from the previous OCP', r.ocp ? yes(r.changed_group) : 'n/a') +
+				row('Urban or neighbourhood centre', esc(r.centre || 'No')) +
+				row('Inside the growth boundary', yes(r.in_growth)) +
+				row('Agricultural Land Reserve', yes(r.in_alr)) +
+				row('Development permit areas', r.dpa.length ? esc(r.dpa.join(', ')) : 'None found (hillside not checked)') +
+				(r.business_park ? row('Business park', 'Yes') : '') +
+				'</dl>';
+		} else {
 		var html = '<div class="wkcd-card"><h4 class="wkcd-h3">' + esc(label) + '</h4><dl class="wkcd-dl">' +
 			row('Neighbourhood', esc(r.neighbourhood || 'Not in a named neighbourhood')) +
 			row('Current OCP land use', ocpTxt) +
@@ -355,6 +417,7 @@
 			(r.business_park ? row('Business park', 'Yes') : '') +
 			(r.land_use_contract ? row('Land use contract', 'Yes') : '') +
 			'</dl>';
+		}
 		if (ocp && this.desig(ocp.code)) {
 			html += '<h5 class="wkcd-h5">What the OCP says about this land use</h5>' + this.desigCard(ocp.code, true);
 		}
@@ -362,7 +425,7 @@
 			html += '<h5 class="wkcd-h5">Development permit areas here</h5><p class="wkcd-note">A development permit may be needed before building, clearing land or subdividing. One application covers all the areas that apply, and the City recommends a pre-application meeting.</p>' +
 				r.dpa.map(function (n) { return self.dpaCard(n, ocp && ocp.code); }).join('');
 		}
-		if (this.data.apps) {
+		if (this.data.apps && this.data.apps.length) {
 			var near = this.nearby(this.lastLat, this.lastLon, 500);
 			html += '<h5 class="wkcd-h5">Development applications within 500 m</h5>';
 			if (!near.length) {
@@ -459,7 +522,7 @@
 			['centres', 'Inside an urban or neighbourhood centre'],
 			['alr', 'Agricultural Land Reserve']
 		];
-		Object.keys(names).forEach(function (id) { if (c['dpa' + id] !== undefined) { items.push(['dpa' + id, names[id] + ' development permit area']); } });
+		Object.keys(names).forEach(function (id) { var lay = d.layers && d.layers['dpa' + id]; if (c['dpa' + id] !== undefined && lay && lay.features && lay.features.length) { items.push(['dpa' + id, names[id] + ' development permit area']); } });
 		this.q('coverage').innerHTML = items.map(function (it) {
 			return '<div class="wkcd-stage"><span class="wkcd-stage-val">' + esc(num(c[it[0]], 1)) + '%</span><span class="wkcd-stage-lab">' + esc(it[1]) + '</span></div>';
 		}).join('') + '<p class="wkcd-note" style="grid-column:1/-1">Share of the city\'s land, from a 1 hectare sample grid. The slope development permit area is too detailed to map here, but the address lookup checks it.</p>';

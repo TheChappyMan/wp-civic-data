@@ -155,6 +155,16 @@ class WKCD_OCP {
 			}
 			$dpa[ $id ] = self::fetch( 'OpenData', $id, 'AREA_NAME', 0.0003 );
 		}
+		// If any layer failed, keep yesterday's complete data rather than saving a partial set.
+		foreach ( array_merge( array( $centres, $growth, $alr, $bpark ), array_values( $dpa ) ) as $layer ) {
+			if ( is_wp_error( $layer ) ) {
+				return $layer;
+			}
+		}
+		$apps = self::applications();
+		if ( is_wp_error( $apps ) ) {
+			return $apps;
+		}
 
 		// Addresses for the search box.
 		$addr = self::fetch( 'OpenData', 0, 'PREFIX,NAME,TYPE,CIVIC_TEXT,ADDR_NBR' );
@@ -181,7 +191,7 @@ class WKCD_OCP {
 			$neighbourhoods
 		);
 		if ( is_array( $out ) ) {
-			$out['apps'] = self::applications();
+			$out['apps'] = $apps;
 		}
 		return $out;
 	}
@@ -205,7 +215,7 @@ class WKCD_OCP {
 		for ( $layer = 0; $layer <= 12; $layer++ ) {
 			$d = self::fetch( 'WM_DevelopmentApplications', $layer, 'WKFileNo,Type,Status,PublicNotSummary,dateEntered' );
 			if ( is_wp_error( $d ) ) {
-				continue;
+				return $d;
 			}
 			foreach ( $d['features'] as $f ) {
 				$c = $f['geometry']['coordinates'] ?? null;
@@ -546,7 +556,7 @@ class WKCD_OCP {
 			),
 			apply_filters( 'wkcd_service_root', WKCD_Neighbourhoods::ROOT ) . $service . '/MapServer/identify'
 		);
-		$res = wp_remote_get( $url, array( 'timeout' => 20, 'redirection' => 0, 'limit_response_size' => 2 * MB_IN_BYTES ) );
+		$res = wp_remote_get( $url, array( 'timeout' => 8, 'redirection' => 0, 'limit_response_size' => 2 * MB_IN_BYTES ) );
 		if ( is_wp_error( $res ) || 200 !== (int) wp_remote_retrieve_response_code( $res ) ) {
 			return null;
 		}
@@ -570,12 +580,17 @@ class WKCD_OCP {
 			return new WP_Error( 'wkcd_rate', 'Too many lookups. Please wait a few minutes and try again.' );
 		}
 
+		// When the City's map server is down, answer quickly instead of making every visitor wait.
+		if ( get_transient( 'wkcd_gis_down' ) ) {
+			return new WP_Error( 'wkcd_gis', 'The City map service is not responding right now.' );
+		}
 		$a = self::identify( 'OCPReview', '1,4,5,6,8,9', $lat, $lon );
+		if ( null === $a ) {
+			set_transient( 'wkcd_gis_down', 1, 3 * MINUTE_IN_SECONDS );
+			return new WP_Error( 'wkcd_gis', 'The City map service is not responding right now.' );
+		}
 		$b = self::identify( 'OpenData', '13,14,16,17,18,19,20', $lat, $lon );
 		$c = self::identify( 'ZoningBylaw320', '224', $lat, $lon );
-		if ( null === $a && null === $b && null === $c ) {
-			return new WP_Error( 'wkcd_gis', 'The City map service did not respond. Please try again shortly.' );
-		}
 
 		$attr = function ( $r, $keys ) {
 			foreach ( $keys as $k ) {
